@@ -26,6 +26,8 @@ def rule_text(key, when, decision, reason="NONE", freeze=False, stop=False):
 R_BIG_DECLINE = rule_text("t-big", {"fact": "event.amount", "op": "gte", "value": 50000}, "DECLINE", "MULE_ACTIVITY", True, True)
 R_MID_HOLD = rule_text("t-mid", {"fact": "event.amount", "op": "gte", "value": 20000}, "HOLD", "SOCIAL_ENGINEERING_SCAM")
 R_FRAUD_PAYEE = rule_text("t-fraud", {"fact": "counterparty.confirmed_fraud", "op": "eq", "value": True}, "DECLINE", "MULE_ACTIVITY")
+R_GEO = rule_text("t-geo", {"any": [{"fact": "txn.geo_is_home", "op": "eq", "value": False},
+                                     {"fact": "f.card_count_10m", "op": "gte", "value": 99}]}, "HOLD", "ACCOUNT_TAKEOVER")
 R_OUTCNT = rule_text("t-cnt", {"fact": "f.out_count_10m", "op": "gte", "value": 99}, "HOLD", "CARD_TESTING")
 
 
@@ -209,6 +211,69 @@ async def main():
         r = await post(transfer("S3", 13, 37, 30000, to="X-10"))
         check("old ruleset stays after failed update", r.json()["matched_rules"] == ["R-2"]
               and r.json()["reason_codes"] == ["HOLD_CAPACITY_EXCEEDED"], r.text)
+    finally:
+        compiler.llm.available = real
+
+    # --- S4: duplicates of SESSION_START, duplicates while buffered, null vs wrong type, facts on missing keys
+    s4 = start("S4", cap=5, gap=400)
+    s4["config"]["rules"]["rules"] = [{"id": "G", "priority": 1, "enabled": True, "text": R_GEO}]
+    r = await post(s4)
+    check("S4 start", r.json()["decision"] == "ACK", r.text)
+    r = await post(transfer("S4", 2, 1, 1000, first_seen="2026-01-01"))
+    r2 = await post(s4)
+    check("duplicate SESSION_START repeats ACK", r2.status_code == 200 and r2.json()["decision"] == "ACK", r2.text)
+    r = await post(transfer("S4", 3, 2, 1000, first_seen="2026-01-01"))
+    check("duplicate SESSION_START did not reset the night", r.json().get("balance_after") == 98000, r.text)
+    r = await post(dict(s4, ts=ts(0, 5)))
+    check("SESSION_START with other payload -> 409", r.status_code == 409 and r.json() == {"error": "PAYLOAD_MISMATCH"}, r.text)
+    # transfer: geo_is_home computed (Dhaka != Rajshahi -> HOLD), card feature has no card_id -> null
+    j = r.json() if False else (await post(transfer("S4", 4, 3, 1000, first_seen="2026-01-01"))).json()
+    check("geo_is_home on transfer", j["decision"] == "HOLD" and j["facts"].get("txn.geo_is_home") is False
+          and "f.card_count_10m" in j["facts"] and j["facts"]["f.card_count_10m"] is None, j)
+    card = ev("S4", 5, "CARD_TXN", 4, customer=CUST, account_id="A-1", amount=500, card_id="K-1",
+              merchant={"id": "M", "category": "GROCERY", "country": "BD"}, entry_mode="POS")
+    j = (await post(card)).json()
+    check("card: geo_is_home missing (no geo), card count 0", j["decision"] == "APPROVE"
+          and j["facts"].get("txn.geo_is_home") is None and j["facts"].get("f.card_count_10m") == 0, j)
+    # seq 7 and a duplicate of it arrive while seq 6 is missing; then a mismatching copy; then 6
+    t7 = transfer("S4", 7, 6, 100, first_seen="2026-01-01")
+    f1 = asyncio.create_task(post(t7))
+    await asyncio.sleep(0.05)
+    f2 = asyncio.create_task(post(t7))
+    await asyncio.sleep(0.05)
+    r3 = await post(dict(t7, amount=999))
+    check("buffered seq with other payload -> 409", r3.status_code == 409 and r3.json() == {"error": "PAYLOAD_MISMATCH"}, r3.text)
+    await post(transfer("S4", 6, 5, 100, first_seen="2026-01-01"))
+    a, b = await f1, await f2
+    check("duplicate while buffered gets the same answer", a.status_code == b.status_code == 200 and a.json() == b.json(), (a.text, b.text))
+    # null vs wrong type
+    r = await post(dict(transfer("S4", 8, 7, 100), amount=None))
+    check("amount null -> MISSING_FIELD", r.json() == {"error": "MISSING_FIELD"}, r.text)
+    r = await post(dict(transfer("S4", 8, 7, 100), amount=True))
+    check("amount boolean -> INVALID_FIELD", r.json() == {"error": "INVALID_FIELD"}, r.text)
+    r = await post(dict(transfer("S4", 8, 7, 100), seq="8"))
+    check("seq string -> INVALID_FIELD", r.json() == {"error": "INVALID_FIELD"}, r.text)
+    r = await post(dict(transfer("S4", 8, 7, 100, first_seen="2026-01-01"), memo=None, extra_field={"x": 1}))
+    check("memo null + unknown field accepted", r.status_code == 200, r.text)
+    # verdict on a given-up seq: seq 9 lost, 10 arrives, gap passes, verdict about 9 has no effect
+    r = await post(transfer("S4", 10, 9, 100, first_seen="2026-01-01"))
+    r = await post(ev("S4", 11, "ANALYST_VERDICT", 10, ref_seq=9, verdict="LEGIT"))
+    check("verdict on given-up seq -> ACK", r.json()["decision"] == "ACK", r.text)
+    r = await post(transfer("S4", 9, 8, 100, first_seen="2026-01-01"))
+    check("late copy of given-up seq -> STALE_SEQ", r.status_code == 409 and r.json() == {"error": "STALE_SEQ"}, r.text)
+
+    # --- S5: failed SESSION_START -> 422, night exists, events get the default
+    real = compiler.llm.available
+    compiler.llm.available = lambda: False
+    try:
+        s5 = start("S5")
+        s5["config"]["rules"] = {"version": "X", "default": {"decision": "HOLD", "reason": "MULE_ACTIVITY"},
+                                 "rules": [{"id": "Z", "priority": 1, "enabled": True, "text": "zzz qqq"}]}
+        r = await post(s5)
+        check("failed SESSION_START -> 422", r.status_code == 422 and r.json() == {"error": "COMPILATION_FAILED"}, r.text)
+        j = (await post(transfer("S5", 2, 1, 1000))).json()
+        check("after failed start: default applies", j.get("decision") == "HOLD" and j.get("reason_codes") == ["MULE_ACTIVITY"]
+              and j.get("matched_rules") == [] and j.get("balance_after") == 99000, j)
     finally:
         compiler.llm.available = real
 

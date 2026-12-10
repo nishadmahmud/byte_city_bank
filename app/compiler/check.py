@@ -222,7 +222,30 @@ def repair_rule(text: str, rule: dict) -> dict:
                 return dict(c, fact=twins[0])
         return c
 
-    return dict(rule, when=fix(rule["when"]))
+    return dict(rule, when=_exact_quotes(text, fix(rule["when"])))
+
+
+def _exact_quotes(text: str, cond):
+    """Quoted values are exact (case, spacing, Bangla kept). If the model 'corrected' one, e.g. "elderly"
+    -> "ELDERLY", put back the text's own spelling: a quoted value that matches nothing is intended."""
+    quoted = [a or b for a, b in _QUOTED.findall(text)]
+
+    def exact(v):
+        if not isinstance(v, str) or v in quoted:
+            return v
+        hits = [q for q in quoted if q.casefold().strip() == v.casefold().strip()]
+        return hits[0] if len(set(hits)) == 1 else v
+
+    def walk(c):
+        if "all" in c or "any" in c:
+            k = "all" if "all" in c else "any"
+            return {k: [walk(x) for x in c[k]]}
+        if "not" in c:
+            return {"not": walk(c["not"])}
+        v = c.get("value")
+        return dict(c, value=[exact(x) for x in v] if isinstance(v, list) else exact(v))
+
+    return walk(cond)
 
 
 _THOUSANDS = re.compile(r"(?<![\d,])(\d{1,3})((?:,\d{3})+)(?![\d,])")
