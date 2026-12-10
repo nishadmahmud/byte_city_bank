@@ -277,6 +277,31 @@ async def main():
     finally:
         compiler.llm.available = real
 
+    # --- S6: organisers' clarifications (10 Dec): strictest decision wins, reasons only from rules with the
+    # winning decision, matched_rules lists every match; a duplicate may differ only in received_at
+    amt = lambda n: {"fact": "event.amount", "op": "gte", "value": n}
+    t_h1 = rule_text("c-h1", amt(1), "HOLD", "SOCIAL_ENGINEERING_SCAM")
+    t_d = rule_text("c-d", amt(5000), "DECLINE", "MULE_ACTIVITY")
+    t_h2 = rule_text("c-h2", amt(1), "HOLD", "CARD_TESTING")
+    t_a = rule_text("c-a", amt(1), "APPROVE", "NONE")
+    s6 = start("S6", cap=10)
+    s6["config"]["rules"]["rules"] = [
+        {"id": "R-H1", "priority": 1, "enabled": True, "text": t_h1},
+        {"id": "R-D", "priority": 2, "enabled": True, "text": t_d},
+        {"id": "R-H2", "priority": 3, "enabled": True, "text": t_h2},
+        {"id": "R-A", "priority": 4, "enabled": True, "text": t_a}]
+    await post(s6)
+    j = (await post(transfer("S6", 2, 1, 6000))).json()
+    check("strictest wins, reasons from DECLINE rules only", j["decision"] == "DECLINE"
+          and j["reason_codes"] == ["MULE_ACTIVITY"] and j["matched_rules"] == ["R-H1", "R-D", "R-H2", "R-A"], j)
+    e3 = transfer("S6", 3, 2, 100)
+    j = (await post(e3)).json()
+    check("two HOLDs beat APPROVE, both HOLD reasons in order", j["decision"] == "HOLD"
+          and j["reason_codes"] == ["SOCIAL_ENGINEERING_SCAM", "CARD_TESTING"]
+          and j["matched_rules"] == ["R-H1", "R-H2", "R-A"], j)
+    r = await post(dict(e3, received_at=ts(2, 40)))
+    check("duplicate with other received_at = same answer", r.status_code == 200 and r.json() == j, r.text)
+
     print(f"{passed} passed, {failed} failed")
     await c.aclose()
     raise SystemExit(1 if failed else 0)

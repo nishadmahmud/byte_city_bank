@@ -169,14 +169,20 @@ computes any feature from that description, so there is no hand-written code per
 - A missing fact, or one of the wrong type, makes a leaf false. `is_missing` is the only exception.
 - `contains_any` compares after Unicode NFC normalization and lower-casing.
 
-How several matching rules without stop combine is not stated in the spec. The default is that the most severe
-decision wins (DECLINE, then HOLD, then APPROVE) and reasons are listed in evaluation order. Three environment
-variables change this without a code change:
+When several rules match and none of them stops evaluation, the organisers confirmed (10 December) how they
+combine:
+
+- The strictest decision wins: DECLINE, then HOLD, then APPROVE.
+- `reason_codes` holds the reasons of only the matched rules whose decision is the winning one, in evaluation
+  order.
+- `matched_rules` still lists every matched rule, in evaluation order.
+
+These are the defaults. Three environment variables can change them without a code change:
 
 | Variable | Default | Options |
 |---|---|---|
 | `NW_AGGREGATION` | `severity` | `severity`, `first`, `last` |
-| `NW_REASONS_FROM` | `matched` | `matched` (all matched rules), `decisive` (rules with the final decision) |
+| `NW_REASONS_FROM` | `decisive` | `decisive` (rules with the winning decision), `matched` (all matched rules) |
 | `NW_KEEP_NONE_REASON` | `0` | `1` keeps `NONE` next to other reasons |
 
 ## Project layout

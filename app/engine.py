@@ -12,7 +12,7 @@ SEVERITY = {"APPROVE": 0, "HOLD": 1, "DECLINE": 2}
 # How several matching (non-stop) rules combine is not stated in the PDFs. These switches
 # make it a config change on Render, not a code change, once the organisers confirm.
 AGGREGATION = os.environ.get("NW_AGGREGATION", "severity")  # severity | first | last
-REASONS_FROM = os.environ.get("NW_REASONS_FROM", "matched")  # matched | decisive
+REASONS_FROM = os.environ.get("NW_REASONS_FROM", "decisive")  # decisive (organisers, 10 Dec) | matched
 KEEP_NONE = os.environ.get("NW_KEEP_NONE_REASON", "0") == "1"
 
 
