@@ -23,10 +23,11 @@ def fingerprint(ev: dict) -> str:
 
 
 class Pending:
-    __slots__ = ("ev", "fp", "fut")
+    __slots__ = ("ev", "fp", "fut", "t")
 
     def __init__(self, ev, fp, fut):
         self.ev, self.fp, self.fut = ev, fp, fut
+        self.t = time.monotonic()  # arrival, for the gap timeout
 
 
 class Session:
@@ -40,6 +41,7 @@ class Session:
 
         self.next_seq = 1
         self.pending: dict[int, Pending] = {}
+        self.active: Pending | None = None  # the event being processed right now
         self.done: dict[int, tuple[str, int, dict]] = {}  # seq -> (fingerprint, status, body)
         self.given_up: set[int] = set()
         self.arrived = asyncio.Event()
@@ -63,10 +65,10 @@ class Session:
         if seq in self.done:
             dfp, status, body = self.done[seq]
             return (status, body) if dfp == fp else (409, {"error": "PAYLOAD_MISMATCH"})
-        if seq in self.pending:
-            p = self.pending[seq]
+        p = self.pending.get(seq) or (self.active if self.active and self.active.ev["seq"] == seq else None)
+        if p is not None:  # a copy of an event that is waiting or being processed: share its answer
             return p.fut if p.fp == fp else (409, {"error": "PAYLOAD_MISMATCH"})
-        if seq < self.next_seq:
+        if seq < self.next_seq or seq in self.given_up:
             return 409, {"error": "STALE_SEQ"}
         fut = asyncio.get_running_loop().create_future()
         self.pending[seq] = Pending(ev, fp, fut)
@@ -79,16 +81,28 @@ class Session:
         self.arrived.set()
         return fut
 
+    def abandon(self, seq: int, fut) -> None:
+        """The HTTP deadline passed before this money event was processed. A request that could not be
+        answered in time must have no effect on money, so it is dropped as if it had never arrived."""
+        p = self.pending.get(seq)
+        if p is not None and p.fut is fut:
+            del self.pending[seq]
+            self.given_up.add(seq)
+            self.arrived.set()
+
     async def _run(self):
         while True:
+            while self.next_seq in self.given_up:
+                self.next_seq += 1
             if self.next_seq in self.pending:
-                p = self.pending.pop(self.next_seq)
+                p = self.active = self.pending.pop(self.next_seq)
                 try:
                     status, body = await self._process(p.ev)
                 except Exception:  # never let one event kill the night
                     log.exception("processing failed sid=%s seq=%s", self.sid, p.ev.get("seq"))
                     status, body = 200, dict(ACK)
                 self.done[self.next_seq] = (p.fp, status, body)
+                self.active = None
                 if not p.fut.done():
                     p.fut.set_result((status, body))
                 self.next_seq += 1
@@ -98,9 +112,11 @@ class Session:
             if not self.pending:
                 await self.arrived.wait()
                 continue
-            # A later seq is waiting: give the missing one gap_timeout to show up.
+            # A later seq is waiting: the missing one gets gap_timeout, counted from the arrival of the
+            # earliest event that is waiting. A run of missing seqs is then given up together instead of
+            # one gap after another (six gaps in a row would otherwise pass the 8 s request limit).
             waiting_for = self.next_seq
-            deadline = time.monotonic() + self.gap_s
+            deadline = min(p.t for p in self.pending.values()) + self.gap_s
             while waiting_for not in self.pending:
                 left = deadline - time.monotonic()
                 if left <= 0:

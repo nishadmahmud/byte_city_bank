@@ -222,7 +222,50 @@ def repair_rule(text: str, rule: dict) -> dict:
                 return dict(c, fact=twins[0])
         return c
 
-    return dict(rule, when=_exact_quotes(text, fix(rule["when"])))
+    return dict(rule, when=_null_vs_missing(text, _exact_quotes(text, fix(rule["when"]))))
+
+
+def _null_vs_missing(text: str, cond):
+    """is_missing is only ever said as "is missing or null". When the unquoted text never says that,
+    an is_missing leaf is a misread: either a quoted value that merely reads like the operator
+    (memo equals "is missing or null") or a plain comparison with null (memo equals null)."""
+    plain = _QUOTED.sub(" ", text)
+    if re.search(r"\bmissing\b", plain, re.I):
+        return cond
+    quoted = [a or b for a, b in _QUOTED.findall(text)]
+    used = set()
+
+    def collect(c):
+        if "all" in c or "any" in c:
+            for x in c.get("all", c.get("any", [])):
+                collect(x)
+        elif "not" in c:
+            collect(c["not"])
+        else:
+            v = c.get("value")
+            used.update(v if isinstance(v, list) else [v])
+    collect(cond)
+    unused = [q for q in quoted if q not in used]
+    says_null = re.search(r"\b(equals?|is equal to|is)\s+null\b", plain, re.I)
+    says_not_null = re.search(r"\b(is not equal to|is something other than)\s+null\b", plain, re.I)
+
+    def walk(c):
+        if "all" in c or "any" in c:
+            k = "all" if "all" in c else "any"
+            return {k: [walk(x) for x in c[k]]}
+        if "not" in c:
+            return {"not": walk(c["not"])}
+        if c.get("op") != "is_missing":
+            return c
+        if len(unused) == 1 and re.search(r"missing", unused[0], re.I):
+            return dict(c, op="eq", value=unused[0])
+        if says_not_null:
+            return dict(c, op="neq", value=None)
+        if says_null:
+            return dict(c, op="eq", value=None)
+        return c
+
+    return walk(cond)
 
 
 def _exact_quotes(text: str, cond):

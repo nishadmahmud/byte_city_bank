@@ -11,6 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from . import compiler
+from .keywords import MONEY_IN, MONEY_OUT
 from .session import SESSIONS, Session
 from .validate import Invalid, validate_accounts, validate_body, validate_envelope
 
@@ -45,6 +46,10 @@ async def lifespan(app):
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
+def _not_json(token: str):
+    raise ValueError(f"{token} is not valid JSON")
+
+
 def _err(status: int, code: str) -> JSONResponse:
     return JSONResponse({"error": code}, status_code=status)
 
@@ -58,7 +63,7 @@ async def health():
 async def decide(request: Request):
     raw = await request.body()
     try:
-        ev = json.loads(raw)
+        ev = json.loads(raw, parse_constant=_not_json)  # NaN / Infinity are not JSON
     except (ValueError, UnicodeDecodeError):
         return _err(400, "MALFORMED_JSON")
 
@@ -84,6 +89,8 @@ async def decide(request: Request):
             status, body = await asyncio.wait_for(asyncio.shield(result), timeout=REQUEST_DEADLINE_S)
         except asyncio.TimeoutError:
             log.error("deadline hit sid=%s seq=%s", sid, ev.get("seq"))
+            if ev["type"] in MONEY_OUT or ev["type"] in MONEY_IN:
+                session.abandon(ev["seq"], result)  # no late money effect after an answer we could not give
             return JSONResponse({"decision": "ACK", "reason_codes": ["NONE"], "matched_rules": [], "actions": []},
                                 status_code=200)
     return JSONResponse(body, status_code=status)

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 
 import httpx
 
@@ -183,7 +184,7 @@ async def main():
     t0 = asyncio.get_running_loop().time()
     r = await post(transfer("S3", 8, 31, 20000))
     waited = asyncio.get_running_loop().time() - t0
-    check("double drop waits ~2 gaps", 0.55 < waited < 1.5, f"{waited:.2f}s")
+    check("double drop: both missing seqs given up after one gap", 0.25 < waited < 0.7, f"{waited:.2f}s")
     check("new hour -> HOLD again", r.json()["decision"] == "HOLD", r.text)
     for s in (6, 7):
         r = await post(transfer("S3", s, 6, 10))
@@ -301,6 +302,47 @@ async def main():
           and j["matched_rules"] == ["R-H1", "R-H2", "R-A"], j)
     r = await post(dict(e3, received_at=ts(2, 40)))
     check("duplicate with other received_at = same answer", r.status_code == 200 and r.json() == j, r.text)
+
+    # --- S7: fixes from the independent audit
+    # (a) NaN / Infinity are not JSON: 400 MALFORMED_JSON, nothing stored, the seq stays free
+    s7 = start("S7", cap=5, gap=1500)
+    await post(s7)
+    good = transfer("S7", 2, 1, 100, first_seen="2026-01-01")
+    raw = json.dumps(dict(good, unused=float("nan")))
+    r = await c.post("/decide", content=raw.encode(), headers={"content-type": "application/json"})
+    check("NaN body -> MALFORMED_JSON", r.status_code == 400 and r.json() == {"error": "MALFORMED_JSON"}, r.text)
+    r = await post(good)
+    check("valid retry after NaN works", r.status_code == 200 and r.json().get("balance_after") == 99900, r.text)
+    # (b) six missing seqs in a row: answered after ~one gap, correct and with its money effect
+    t0 = asyncio.get_running_loop().time()
+    r = await post(transfer("S7", 9, 9, 100, first_seen="2026-01-01"))
+    took = asyncio.get_running_loop().time() - t0
+    check("six-gap run answered after one gap", r.status_code == 200 and r.json().get("decision") == "APPROVE"
+          and r.json().get("balance_after") == 99800 and 1.3 < took < 2.5, f"{took:.2f}s {r.text}")
+    r = await post(transfer("S7", 5, 5, 100, first_seen="2026-01-01"))
+    check("late copy inside the run -> STALE_SEQ", r.json() == {"error": "STALE_SEQ"}, r.text)
+    # (c) a duplicate that arrives while the original is being processed shares its answer
+    slow_text = rule_text("slow-rule", amt(1), "HOLD", "MULE_ACTIVITY")
+    real_compile = compiler.compile_ruleset
+
+    async def slow_compile(rs):
+        await asyncio.sleep(0.6)
+        return await real_compile(rs)
+    compiler.compile_ruleset = slow_compile
+    try:
+        s8 = start("S8", cap=5, gap=1500)
+        s8["config"]["rules"]["rules"] = [{"id": "R-S", "priority": 1, "enabled": True, "text": slow_text}]
+        first = asyncio.create_task(post(s8))
+        await asyncio.sleep(0.2)
+        second = await post(s8)
+        first = await first
+    finally:
+        compiler.compile_ruleset = real_compile
+    check("duplicate start during compile shares the ACK", first.status_code == second.status_code == 200
+          and first.json() == second.json(), (first.text, second.text))
+    r = await post(transfer("S8", 2, 1, 433, first_seen="2026-01-01"))
+    check("next seq after a mid-processing duplicate is not stale", r.status_code == 200
+          and r.json().get("decision") == "HOLD", r.text)
 
     print(f"{passed} passed, {failed} failed")
     await c.aclose()

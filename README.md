@@ -71,6 +71,11 @@ sequenceDiagram
 Rule translation starts as soon as a `SESSION_START` or `RULES_UPDATE` arrives, even if it is waiting for an
 earlier seq, so its translation time overlaps the wait.
 
+The gap timeout counts from the arrival of the earliest event that is waiting, so a run of several missing seqs is
+given up together after one gap instead of one gap after another. A copy of an event that is still being processed
+waits for the same answer. A money event that could not be answered before the request deadline is dropped, so it
+never changes a balance after the reply.
+
 ## Decision pipeline for money events
 
 ```mermaid
@@ -220,7 +225,7 @@ Put `OPENAI_API_KEY=...` in a `.env` file in this folder (it is ignored by git),
 
 | Command | What it checks |
 |---|---|
-| `python -m tests.test_edges` | 65 checks: validation, ordering, duplicates, ledger, holds, verdicts, freezes, 422 handling |
+| `python -m tests.test_edges` | 74 checks: validation, ordering, duplicates, ledger, holds, verdicts, freezes, 422 handling |
 | `python -m tests.replay <night.json> [--url URL] [--sessions N]` | Replays a night file and compares every response |
 | `python -m tests.cases [--url URL]` | Runs a case file of nights with expected responses |
 | `python -m tests.compile_check compiled_cache.json tests/paraphrases.json` | Live translation of known rules |
@@ -231,7 +236,7 @@ Put `OPENAI_API_KEY=...` in a `.env` file in this folder (it is ignored by git),
 Current results:
 
 - Night 0: every response exact, alone and as 30 nights at once.
-- Edge checks: 65 of 65.
+- Edge checks: 74 of 74.
 - Translation of known rules: 15 of 15.
 - Generated texts: 142 of 152 in eight wording styles. The remaining 10 are generator mistakes or rules that
   behave the same.

@@ -392,11 +392,11 @@ def _leaf_factory(quoted):
 
         # fact
         fact = None
-        if re.search(r"\b(could still spend|available balance|balance)\b", s2):
+        if re.search(r"\b(could still spend|still available|available to spend|available balance|balance)\b", s2):
             fact = "account.balance"
         elif re.search(r"\bhour\b", s2):
             fact = "txn.hour"
-        elif re.search(r"percent of|% of", s2) and "average" in s2:
+        elif re.search(r"percent of|percentage of|% of", s2) and "average" in s2:
             fact = "txn.amount_pct_of_monthly_avg"
         elif re.search(r"\bconfirmed\b.*\bfraud", s2):
             if op not in (None, "eq", "neq"):
@@ -472,6 +472,8 @@ def parse_rule(text: str):
         cond = _condition_span(low)
         if cond is None:
             return None
+        # "..., which is never true" / "which is true for a present memo" only explain; they add no condition
+        cond = re.sub(r",?\s*which is (?:never |always )?(?:true|false)\b[^,;]*", " ", cond)
         if re.search(r"empty list of conditions", cond):
             when = {"all": []} if "always true" in cond or "all of" in cond else {"any": []}
         else:
@@ -489,6 +491,24 @@ _NEG_TEXT = re.compile(r"\b(not|isn't|wasn't|other than|none of|missing)\b", re.
 _NEG_IGNORE = re.compile(r"\b(not counting|not including|no fraud reason|don't check|do not check)\b", re.I)
 
 
+def _contradictory(c) -> bool:
+    """An all-group that requires the same fact to equal two different values can never match."""
+    if "all" in c:
+        eqs = {}
+        for x in c["all"]:
+            if "fact" in x and x.get("op") in ("eq", "in"):
+                vals = x["value"] if isinstance(x["value"], list) else [x["value"]]
+                key = json.dumps(sorted(map(str, vals)))
+                if eqs.setdefault(x["fact"], key) != key:
+                    return True
+        return any(_contradictory(x) for x in c["all"])
+    if "any" in c:
+        return any(_contradictory(x) for x in c["any"])
+    if "not" in c:
+        return _contradictory(c["not"])
+    return False
+
+
 def _trustworthy(text: str, rule: dict) -> bool:
     """The parser is a fallback: refuse (None) rather than risk a wrong rule."""
     from .check import normalize_text, sanity_problems, _leaves
@@ -501,6 +521,11 @@ def _trustworthy(text: str, rule: dict) -> bool:
     if neg_text > neg_rule:
         return False                      # the text negates more things than the rule does
     leaves = _leaves(rule["when"], [])
+    bool_facts = {"counterparty.is_new", "counterparty.confirmed_fraud", "txn.geo_is_home", "event.success"}
+    if any(isinstance(l.get("value"), bool) and l["fact"] not in bool_facts for l in leaves):
+        return False                      # true/false compared with a fact that is not a yes/no fact
+    if _contradictory(rule["when"]):
+        return False                      # e.g. a list split into "segment in [A]" and "segment eq B"
     # every compared number in the text needs its own numeric leaf (windows and filter amounts excluded)
     plain = _Q.sub(" ", t)
     nums = len(re.findall(r"(?<![\w-])\d+(?![\w-])", plain))
