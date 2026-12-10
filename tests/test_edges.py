@@ -95,6 +95,12 @@ async def main():
     check("unknown internal payee", r.json() == {"error": "UNKNOWN_ACCOUNT"})
     r = await post(dict(transfer("S", 2, 1, 10), ts="2026-12-10 22:31:00"))
     check("bad ts", r.json() == {"error": "INVALID_FIELD"})
+    r = await post(dict(transfer("S", 2, 1, 10), ts="2026-02-30T22:31:00+06:00"))
+    check("impossible ts date", r.json() == {"error": "INVALID_FIELD"})
+    r = await post(transfer("S", 2, 1, 10, first_seen="2026-13-45"))
+    check("impossible first_seen", r.json() == {"error": "INVALID_FIELD"}, r.text)
+    r = await post(transfer("S", 2, 1, 10, first_seen=20260101))
+    check("first_seen wrong type", r.json() == {"error": "INVALID_FIELD"}, r.text)
 
     # --- ordering: 3 arrives before 2
     t3 = asyncio.create_task(post(transfer("S", 3, 3, 1000)))

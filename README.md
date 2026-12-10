@@ -19,7 +19,7 @@ python -m tests.compile_check      # needs OPENAI_API_KEY
 ```
 
 ## Compiler safety net
-- gpt-4.1 is used as soon as it returns a valid, clean answer; gpt-4.1-mini runs in parallel and is used if gpt-4.1 fails, gets a 429 (rate limited, the model is then skipped for `retry-after`) or isn't back within `COMPILE_HEDGE_S` (3.5 s).
+- gpt-4.1 and gpt-4.1-mini translate every new rule text in parallel. If both answers are clean and equal, the rule is accepted. If they differ, one tie-break call sees both candidates and decides. If only one is clean (the other failed, was rate limited (429, then skipped for `retry-after`) or wasn't back within `COMPILE_AGREE_S` = 4 s), that one is used.
 - Deterministic checks on every answer: every number in the text is used, every window in a feature name is said in the text, quoted strings are copied, no invented values. A deterministic **repair** swaps a feature for its one sibling when the window or the "this event counts" flag disagrees with the text.
 - If OpenAI is down or both models are rate limited, `app/compiler/parser.py` compiles the convention-following phrasings itself (44/75 test texts exact, 0 wrong; it refuses rather than guesses).
 - OpenAI is re-warmed after 4 idle minutes, so the prompt cache stays hot for the whole 48 h.

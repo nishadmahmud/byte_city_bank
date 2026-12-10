@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+import re
 import sys
 import time
 from pathlib import Path
@@ -22,8 +23,9 @@ from app.compiler.check import normalize_text
 from app.compiler.llm import _get_client
 from app.keywords import BUILTIN_FACTS, FEATURES, keyword_table_text
 
-CASES = Path(__file__).with_name("stress_cases.json")
-R = random.Random(2027)
+import os
+CASES = Path(__file__).with_name(os.environ.get("STRESS_FILE", "stress_cases.json"))
+R = random.Random(int(os.environ.get("STRESS_SEED", "2027")))
 
 
 def num_leaf(fact, lo, hi):
@@ -96,6 +98,9 @@ SAY = """You are the bank's risk desk. Say the given compiled fraud rule out lou
 - neq: "is not equal to"/"is something other than". not: "it is not the case that ...". is_missing: "is missing or null". in: "is one of"; not_in: "is none of"; contains_any: "contains any of these, ignoring case: ...".
 - Grouping: never a bare "A and B or C"; use "both ... and ...", "either ... or ...", "all of these: ...", "any one of these: ...".
 - Outcome said once with these words: approve it / hold it / decline it; "as an account takeover" / "as mule activity" / "as a social engineering scam" / "as card testing" / "as a dormant reactivation" / "with no fraud reason"; "and freeze the account" only if freeze is true; "and don't check any further rules" if stop is true, else "and keep checking the rest".
+- NEVER use these words for a boundary or window: within, past, over, under, above, below, up to, around, about, recent, no (as in "no card payments"). Say counts as "N or more card payments", "less than N card payments", etc.
+- Windows are always "in the N minutes before this one" (+ ", including this one" ONLY when the feature includes the current event). "Minutes since" facts are "N minutes ago or less" / "more than N minutes ago" style.
+- Write every number in digits with no thousands separators. Every number in the rule must appear, and no other numbers.
 - Vary the wording: outcome first or last, one sentence or two. Say every part of the condition and nothing else.
 Return JSON {"text": "..."}.
 
@@ -104,11 +109,17 @@ KEYWORD TABLE:
 
 
 async def say(rule, sem):
+    from openai import RateLimitError
     async with sem:
-        r = await _get_client().chat.completions.create(
-            model="gpt-4.1", temperature=0.9, response_format={"type": "json_object"},
-            messages=[{"role": "system", "content": SAY}, {"role": "user", "content": json.dumps(rule)}])
-        return json.loads(r.choices[0].message.content)["text"]
+        for attempt in range(8):
+            try:
+                r = await _get_client().chat.completions.create(
+                    model="gpt-4.1", temperature=0.9, response_format={"type": "json_object"},
+                    messages=[{"role": "system", "content": SAY}, {"role": "user", "content": json.dumps(rule)}])
+                return json.loads(r.choices[0].message.content)["text"]
+            except RateLimitError:
+                await asyncio.sleep(3 + 2 * attempt)
+        return ""
 
 
 def canon(c):
@@ -127,20 +138,33 @@ def same_rule(a, b):
             and a["stop"] == b["stop"])
 
 
+_BANNED = re.compile(r"\b(within|past|over the|under|above|below|up to|around|about|recent(ly)?)\b|\bno (card|outgoing|transfer|login|failed|mfs|bill)|\d,\d{3}", re.I)
+
+
+async def say_checked(rule, sem):
+    from app.compiler.check import sanity_problems
+    for _ in range(3):
+        t = await say(rule, sem)
+        if not _BANNED.search(t) and not sanity_problems(t, rule):
+            return t
+    return None
+
+
 async def gen(n):
     rules = [random_rule() for _ in range(n)]
-    sem = asyncio.Semaphore(12)
-    texts = await asyncio.gather(*(say(r, sem) for r in rules))
-    CASES.write_text(json.dumps([{"text": t, "rule": r} for t, r in zip(texts, rules)], ensure_ascii=False, indent=1),
-                     encoding="utf-8")
-    print(f"saved {n} cases to {CASES}")
+    sem = asyncio.Semaphore(5)
+    texts = await asyncio.gather(*(say_checked(r, sem) for r in rules))
+    cases = [{"text": t, "rule": r} for t, r in zip(texts, rules) if t]
+    CASES.write_text(json.dumps(cases, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"saved {len(cases)} clean cases (of {n}) to {CASES}")
 
 
 async def run(mode):
     cases = json.loads(CASES.read_text(encoding="utf-8"))
     if mode == "llm":
         await warmup()
-    sem = asyncio.Semaphore(8)
+    sem = asyncio.Semaphore(int(os.environ.get("STRESS_CONC", "3")))
+    chosen: dict = {}
 
     async def one(c):
         async with sem:
@@ -151,7 +175,8 @@ async def run(mode):
                 got = parse_rule(c["text"])
                 got = _apply_outcome(c["text"], got) if got else None
             else:
-                got, _ = await _compile_text(normalize_text(c["text"]))
+                got, info = await _compile_text(normalize_text(c["text"]))
+                chosen[info.get("chosen")] = chosen.get(info.get("chosen"), 0) + 1
             return got, time.monotonic() - t0
 
     res = await asyncio.gather(*(one(c) for c in cases))
@@ -164,7 +189,9 @@ async def run(mode):
         print(f"\nMISS ({dt:.1f}s): {c['text']}")
         print("  want:", json.dumps(c["rule"], ensure_ascii=False))
         print("  got: ", json.dumps(got, ensure_ascii=False))
-    print(f"\n{mode}: {ok}/{len(cases)} exact" + (f", {refused} refused (no rule)" if mode == "parser" else ""))
+    lat = sorted(dt for _, dt in res)
+    print(f"\nchosen by: {chosen}  | compile p50 {lat[len(lat)//2]:.1f}s max {lat[-1]:.1f}s")
+    print(f"{mode}: {ok}/{len(cases)} exact" + (f", {refused} refused (no rule)" if mode == "parser" else ""))
 
 
 if __name__ == "__main__":

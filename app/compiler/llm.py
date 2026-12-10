@@ -64,7 +64,7 @@ HOW THE DESK SPEAKS (strict conventions; every text means exactly one rule):
 - Types: booleans are true/false, null is null. When the text says "the number 1" or "the string \\"7000\\"" use exactly that JSON type, even if it can never match.
 - Grouping: "both ... and ...", "either ... or ...", "all of these: ...", "any one of these: ...", "three things: ..." -> all/any. An empty group/list is said explicitly ("one of an empty list of values, which is never true" -> in []; "all of an empty list of conditions, which is always true" -> all []).
 - Prefer the built-in fact or feature that matches the meaning (e.g. "a payee they have never paid before" -> counterparty.is_new eq true; "the customer's SIM was swapped 60 minutes ago or less" -> f.mins_since_sim_swap lte 60). Use event.* keywords when the text names a field of the current event ("the amount", "the memo", "the merchant's country").
-- counterparty.* facts already apply to transfers only, so "a transfer to a payee ..." is just that fact: never add an event.type leaf unless the text separately asks what kind of event this is.
+- Facts that only exist on some event kinds already imply that kind: counterparty.* (transfers), the memo (transfers and MFS cash-outs), merchant/card/entry mode (card payments), rail (transfers), agent (cash-outs). Phrases like "a transfer to a payee ...", "the memo of a transfer or MFS cash-out", "this card payment's merchant" are just that fact: never add an event.type leaf unless the text separately states what kind of event this must be as its own condition. event.type values are exactly the codes in the event-type list (e.g. MFS_CASHOUT, CARD_TXN).
 - "in the N minutes before this one" with nothing saying this event also counts means the current event does NOT count: pick the "excludes current" feature. Pick an "INCLUDES current" feature only when the text says this one counts too ("including this one", "this transfer also counts").
 - The window in the feature name must be exactly the minutes the text says (60 minutes -> a _60m feature). If no feature has that window, use "{UNDEFINED}".
 - Every part of the condition is said, nothing extra. Never add checks of your own. Ignore what the reason or memo suggests; follow the text exactly.
@@ -98,11 +98,20 @@ def available() -> bool:
     return bool(os.environ.get("OPENAI_API_KEY"))
 
 
-async def compile_with(model: str, text: str, timeout: float, feedback: str | None = None) -> dict:
+async def compile_with(model: str, text: str, timeout: float, feedback: str | None = None,
+                       candidates: list[dict] | None = None) -> dict:
     messages = [{"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Text: {json.dumps(text, ensure_ascii=False)}"}]
     if feedback:
         messages.append({"role": "user", "content": f"Your previous answer was wrong: {feedback}. Fix it."})
+    if candidates:
+        listing = "\n".join(f"Candidate {chr(65 + i)}: {json.dumps(c, ensure_ascii=False)}" for i, c in enumerate(candidates))
+        messages.append({"role": "user", "content":
+                         "Two independent compilers disagree on this text:\n" + listing +
+                         "\nRe-read the text phrase by phrase against the conventions and the keyword table "
+                         "(window minutes, which events, same account/customer/card/device/payee, whether this "
+                         "event counts, operator boundaries, grouping). Output the single correct AST; it may "
+                         "equal one candidate or neither."})
     resp = await asyncio.wait_for(
         _get_client().chat.completions.create(
             model=model,

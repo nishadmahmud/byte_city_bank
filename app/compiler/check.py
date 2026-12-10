@@ -1,6 +1,7 @@
 """Validate a compiled rule and sanity-check it against its source text."""
 from __future__ import annotations
 
+import json
 import re
 
 from ..keywords import ALL_KEYWORDS, DECISIONS, OPERATORS, REASONS, UNDEFINED
@@ -81,6 +82,28 @@ def _facts(c, out: list):
     return out
 
 
+def _leaves(c, out: list):
+    if "all" in c or "any" in c:
+        for k in c.get("all", c.get("any", [])):
+            _leaves(k, out)
+    elif "not" in c:
+        _leaves(c["not"], out)
+    else:
+        out.append(c)
+    return out
+
+
+def _enum_fields():
+    from ..keywords import EVENT_TYPES
+    return {"event.type": set(EVENT_TYPES), "event.rail": {"NPSB", "BEFTN", "RTGS", "INTERNAL"},
+            "event.entry_mode": {"ONLINE", "POS"}, "event.verdict": {"FRAUD", "LEGIT"},
+            "event.customer.segment": {"STUDENT", "SALARIED", "BUSINESS", "ELDERLY", "EXPAT_FAMILY", "GENERAL"},
+            "event.customer.age_band": {"18-25", "26-35", "36-45", "46-59", "60+"}}
+
+
+_ENUM_FIELDS = _enum_fields()
+
+
 def _values(c, nums: list, strs: list):
     if "all" in c or "any" in c:
         for k in c.get("all", c.get("any", [])):
@@ -108,6 +131,12 @@ def sanity_problems(text: str, rule: dict) -> list[str]:
     problems += [f"quoted {q!r} not used" for q in quoted if q not in strs]
     problems += [f"string {s!r} is neither quoted in the text nor a code value" for s in strs
                  if s not in quoted and not re.fullmatch(r"[A-Z0-9_+\-]+", s)]
+    for leaf in _leaves(rule["when"], []):
+        allowed = _ENUM_FIELDS.get(leaf.get("fact"))
+        vals = leaf.get("value") if isinstance(leaf.get("value"), list) else [leaf.get("value")]
+        if allowed and leaf.get("op") in ("eq", "neq", "in", "not_in"):
+            problems += [f"{leaf['fact']} has no value {v!r}; allowed: {sorted(allowed)}" for v in vals
+                         if isinstance(v, str) and v not in allowed and v not in quoted]
 
     facts = _facts(rule["when"], [])
     windows, implicit = set(), set()
@@ -122,6 +151,23 @@ def sanity_problems(text: str, rule: dict) -> list[str]:
     used = set(nums) | windows | implicit | in_strings
     problems += [f"the text's number {n} is not used anywhere in the rule" for n in sorted(text_nums - used)]
     return problems
+
+
+def canon(c):
+    """Order-insensitive form of a condition (all/any children and list values sorted)."""
+    if isinstance(c, dict) and ("all" in c or "any" in c):
+        k = "all" if "all" in c else "any"
+        return {k: sorted((canon(x) for x in c[k]), key=lambda x: json.dumps(x, sort_keys=True))}
+    if isinstance(c, dict) and "not" in c:
+        return {"not": canon(c["not"])}
+    if isinstance(c, dict) and isinstance(c.get("value"), list) and c.get("op") in ("in", "not_in", "contains_any"):
+        return dict(c, value=sorted(c["value"], key=lambda v: (type(v).__name__, str(v))))
+    return c
+
+
+def same_rule(a, b) -> bool:
+    return (isinstance(a, dict) and isinstance(b, dict) and canon(a["when"]) == canon(b["when"])
+            and a["then"] == b["then"] and a["stop"] == b["stop"])
 
 
 # ------------------------------------------------------------------ repair

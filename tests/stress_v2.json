@@ -1,0 +1,3463 @@
+[
+ {
+  "text": "If either this is a transfer to a payee this customer has never paid before, or there are 3 or more different accounts that have sent transfers to the same payee account in the 15 minutes before this one, then hold it as mule activity and keep checking the rest.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "counterparty.is_new",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "fact": "f.senders_15m",
+      "op": "gte",
+      "value": 3
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "MULE_ACTIVITY",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If there have been more than 5 failed logins by this customer in the 30 minutes before this one, and at least 5 different agents have made MFS cash-outs from this account in the 90 minutes before this one, then decline it as an account takeover and freeze the account, and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.failed_logins_30m",
+      "op": "gt",
+      "value": 5
+     },
+     {
+      "fact": "f.agents_90m",
+      "op": "gte",
+      "value": 5
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": true
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If the customer's account was opened no more than 183 days ago and the total amount of all transfers and logins for this customer in the 60 minutes before this one, not including this one, is no more than 49765 Taka, then hold it as an account takeover and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "event.customer.account_age_days",
+      "op": "lte",
+      "value": 183
+     },
+     {
+      "fact": "f.cust_amt_60m",
+      "op": "lte",
+      "value": 49765
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If all of these are true: the sum of amounts for outgoing payments, which includes transfers, MFS cash-outs, card payments, or bill payments, from the same account in the 90 minutes before this one is less than 39372 Taka; there have been more than 6 failed logins on the same device in the 30 minutes before this one, not counting this one; and this outgoing payment did not take place in the customer's home city, then approve it with no fraud reason and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.out_sum_90m",
+      "op": "lt",
+      "value": 39372
+     },
+     {
+      "fact": "f.dev_fail_30m",
+      "op": "gt",
+      "value": 6
+     },
+     {
+      "fact": "txn.geo_is_home",
+      "op": "eq",
+      "value": false
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If the number of different accounts that have sent transfers to this payee account in the 60 minutes before this one, including this one, is at least 1 but less than 6, then approve it with no fraud reason and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.senders_to_cp_60m",
+      "op": "gte",
+      "value": 1
+     },
+     {
+      "fact": "f.senders_to_cp_60m",
+      "op": "lt",
+      "value": 6
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and don't check any further rules, if either the total amount of all outgoing payments (including transfers, MFS cash-outs, card payments or bill payments) from this account in the 30 minutes before this one is less than 59101 Taka, or the available balance for this account just before this event is more than 19839 Taka.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.out_sum_30m",
+      "op": "lt",
+      "value": 59101
+     },
+     {
+      "fact": "account.balance",
+      "op": "gt",
+      "value": 19839
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "Hold this and check for account takeover, and don't check any further rules, if all of these: first, this payee is not confirmed by the bank as a fraudster; second, there have been less than 6 card payments using this card in the 15 minutes before this one, not including this one; third, there have been 5 or more card payments using this card in the 5 minutes before this one, not including this one.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "counterparty.confirmed_fraud",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "fact": "f.card_txn_15m",
+      "op": "lt",
+      "value": 6
+     },
+     {
+      "fact": "f.card_cnt_5m",
+      "op": "gte",
+      "value": 5
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "Hold it as an account takeover and don't check any further rules if all of these are true: there was a successful login 10 minutes ago or less, the largest transfer from this account in the 60 minutes before this one was 58869 Taka or more, and the memo on this transfer contains any of these, ignoring case: \"invest\" or \"Customs\".",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.mins_since_login",
+      "op": "lte",
+      "value": 10
+     },
+     {
+      "fact": "f.tr_max_60m",
+      "op": "gte",
+      "value": 58869
+     },
+     {
+      "fact": "event.memo",
+      "op": "contains_any",
+      "value": [
+       "invest",
+       "Customs"
+      ]
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and don't check any further rules if either the number of different customer accounts that sent transfers to the same payee account in the 30 minutes before and including this event is no more than 1, or the largest amount on any card payment using the same card in the 30 minutes before this one is more than 70102 Taka.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.cp_senders_30m",
+      "op": "lte",
+      "value": 1
+     },
+     {
+      "fact": "f.card_max_30m",
+      "op": "gt",
+      "value": 70102
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If this outgoing payment (transfer, MFS cash-out, card payment or bill payment) is made between 0 and 5 o’clock at night, and the memo on the latest transfer from this account contains any of these, ignoring case: \"urgent\", \"help\", then hold it as a social engineering scam and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "txn.hour",
+      "op": "gte",
+      "value": 0
+     },
+     {
+      "fact": "txn.hour",
+      "op": "lte",
+      "value": 5
+     },
+     {
+      "fact": "f.last_memo",
+      "op": "contains_any",
+      "value": [
+       "urgent",
+       "help"
+      ]
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "SOCIAL_ENGINEERING_SCAM",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If either the total amount of all outgoing payments, meaning transfers, MFS cash-outs, card payments or bill payments, from this account in the 30 minutes before this one including this one is at least 52311 Taka, or in the 60 minutes before this one there were more than 5 different customers who logged in or did a transfer using this same device, then approve it with no fraud reason and keep checking the rest.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.out_sum_30m_inc",
+      "op": "gte",
+      "value": 52311
+     },
+     {
+      "fact": "f.dev_people_60m",
+      "op": "gt",
+      "value": 5
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If the latest password reset for this customer was more than 29 minutes ago, approve it with no fraud reason and don't check any further rules.",
+  "rule": {
+   "when": {
+    "fact": "f.mins_since_reset",
+    "op": "gt",
+    "value": 29
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If it has been 7 minutes ago or less since this customer's last failed login, hold it as mule activity and keep checking the rest.",
+  "rule": {
+   "when": {
+    "fact": "f.mins_since_fail",
+    "op": "lte",
+    "value": 7
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "MULE_ACTIVITY",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Decline it as an account takeover and freeze the account, and don't check any further rules, if both there was no more than 1 MFS cash-out from the same account in the 10 minutes before this one, excluding this one, and there were less than 6 card payments on the same card in the 5 minutes before this one, excluding this one.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.cashouts_10m",
+      "op": "lte",
+      "value": 1
+     },
+     {
+      "fact": "f.card_cnt_5m",
+      "op": "lt",
+      "value": 6
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": true
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If the total amount sent through outgoing payments, which includes transfers, MFS cash-outs, card payments or bill payments, from the same account in the 30 minutes before this one including this one is 39966 Taka or more, then decline it as mule activity and keep checking the rest.",
+  "rule": {
+   "when": {
+    "fact": "f.out_sum_30m_inc",
+    "op": "gte",
+    "value": 39966
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "MULE_ACTIVITY",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Decline it as a dormant reactivation and keep checking the rest if either the customer's age band is 60+ or 18-25, or there have been less than 1 failed login for this customer in the 25 minutes before this one, excluding this one.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "event.customer.age_band",
+      "op": "in",
+      "value": [
+       "60+",
+       "18-25"
+      ]
+     },
+     {
+      "fact": "f.failed_25m",
+      "op": "lt",
+      "value": 1
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "DORMANT_REACTIVATION",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If there have been more than 4 card payments of 100 Taka or less on the same card in the 10 minutes before this one, decline it as a dormant reactivation and don't check any further rules.",
+  "rule": {
+   "when": {
+    "fact": "f.small_card_10m",
+    "op": "gt",
+    "value": 4
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "DORMANT_REACTIVATION",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If there have been 6 or more card payments on the same card in the 10 minutes before this one, decline it as mule activity and keep checking the rest.",
+  "rule": {
+   "when": {
+    "fact": "f.card_count_10m",
+    "op": "gte",
+    "value": 6
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "MULE_ACTIVITY",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Decline it as an account takeover and freeze the account, and don't check any further rules, if both of these are true: there have been more than 2 outgoing payments—including transfers, MFS cash-outs, card payments or bill payments—from the same account in the 10 minutes before this one, and there are no more than 5 different accounts that have sent transfers to the same payee account in the 30 minutes before this one, including this one.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.out_count_10m",
+      "op": "gt",
+      "value": 2
+     },
+     {
+      "fact": "f.cp_senders_30m",
+      "op": "lte",
+      "value": 5
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": true
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "Decline it as an account takeover and keep checking the rest if there are 6 or more different accounts that sent transfers to the same payee account in the 15 minutes before this one, including this one.",
+  "rule": {
+   "when": {
+    "fact": "f.senders_15m",
+    "op": "gte",
+    "value": 6
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If the total outgoing amount for transfers, MFS cash-outs, card payments or bill payments from this account in the 90 minutes before this one is less than 15004 Taka, and the number of different devices used by this customer to log in during the 60 minutes before this one is less than 2, then approve it with no fraud reason and don't check any further rules.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.out_sum_90m",
+      "op": "lt",
+      "value": 15004
+     },
+     {
+      "fact": "f.devices_60m",
+      "op": "lt",
+      "value": 2
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If there have been less than 4 outgoing payments—including transfers, MFS cash-outs, card payments or bill payments—from this account in the 60 minutes before this one, and the last SIM swap for this customer was 23 minutes ago or more, then hold it as mule activity and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.out_cnt_60m",
+      "op": "lt",
+      "value": 4
+     },
+     {
+      "fact": "f.mins_since_sim_swap",
+      "op": "gte",
+      "value": 23
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "MULE_ACTIVITY",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If either there has been no more than 1 outgoing payment (that is, transfer, MFS cash-out, card payment or bill payment) from the same account in the 30 minutes before this one, or the same customer has used more than 5 different devices to log in during the 60 minutes before this one (not counting this one), then hold it as a dormant reactivation and don't check any further rules.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.out_count_30m",
+      "op": "lte",
+      "value": 1
+     },
+     {
+      "fact": "f.devices_60m",
+      "op": "gt",
+      "value": 5
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "DORMANT_REACTIVATION",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If the total amount of outgoing payments—meaning all transfers, MFS cash-outs, card payments or bill payments—from this account in the 30 minutes before this one, including this one, is more than 42614 Taka, then hold it as mule activity and don't check any further rules.",
+  "rule": {
+   "when": {
+    "fact": "f.out_sum_30m_inc",
+    "op": "gt",
+    "value": 42614
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "MULE_ACTIVITY",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and keep checking the rest if either the customer has used less than 5 different devices to log in in the 60 minutes before this one, or it is not the case that both the last password reset for this customer was done 60 minutes ago or less and there were no more than 2 different accounts paying this payee by transfer in the 60 minutes before this one.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.devices_60m",
+      "op": "lt",
+      "value": 5
+     },
+     {
+      "not": {
+       "all": [
+        {
+         "fact": "f.mins_since_reset",
+         "op": "lte",
+         "value": 60
+        },
+        {
+         "fact": "f.payers_60m",
+         "op": "lte",
+         "value": 2
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If there have been 3 or more different agents used for MFS cash-outs from this account in the 90 minutes before this one, or if it is not the case that both the sum of transfers or logins for this customer in the 60 minutes before this one is at least 74138 Taka and there have been 4 or more outgoing payments (transfers, MFS cash-outs, card payments or bill payments) from this account in the 60 minutes before this one, then decline it as an account takeover and keep checking the rest.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.agents_90m",
+      "op": "gte",
+      "value": 3
+     },
+     {
+      "not": {
+       "all": [
+        {
+         "fact": "f.cust_amt_60m",
+         "op": "gte",
+         "value": 74138
+        },
+        {
+         "fact": "f.out_cnt_60m",
+         "op": "gte",
+         "value": 4
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If either there have been more than 1 outgoing payments (transfers, MFS cash-outs, card payments or bill payments) from the same account in the 20 minutes before this one, or there have been less than 4 outgoing payments (transfers, MFS cash-outs, card payments or bill payments) from the same account in the 30 minutes before this one, then decline it as card testing and don't check any further rules.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.out_count_20m",
+      "op": "gt",
+      "value": 1
+     },
+     {
+      "fact": "f.out_count_30m",
+      "op": "lt",
+      "value": 4
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "CARD_TESTING",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and keep checking the rest if either there have been less than 5 outgoing payments (transfers, MFS cash-outs, card payments or bill payments) from the same account in the 20 minutes before this one, or it is not the case that both the memo on this event contains any of these, ignoring case: \"lottery\" or \"Customs\", and there have been less than 6 outgoing payments (transfers, MFS cash-outs, card payments or bill payments) from the same account in the 30 minutes before this one.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.out_count_20m",
+      "op": "lt",
+      "value": 5
+     },
+     {
+      "not": {
+       "all": [
+        {
+         "fact": "event.memo",
+         "op": "contains_any",
+         "value": [
+          "lottery",
+          "Customs"
+         ]
+        },
+        {
+         "fact": "f.out_count_30m",
+         "op": "lt",
+         "value": 6
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and don't check any further rules if there have been less than 6 outgoing payments (transfers, MFS cash-outs, card payments or bill payments) from the same account in the 10 minutes before this one, and either this is not a transfer to a payee this customer has never paid before, or there have been 2 or more bill payments from the same account in the 20 minutes before this one.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.out_count_10m",
+      "op": "lt",
+      "value": 6
+     },
+     {
+      "any": [
+       {
+        "fact": "counterparty.is_new",
+        "op": "eq",
+        "value": false
+       },
+       {
+        "fact": "f.bills_20m",
+        "op": "gte",
+        "value": 2
+       }
+      ]
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If either there are no more than 4 different customer accounts that sent transfers to this payee account in the 30 minutes before this one, including this one, or it has been at least 52 minutes since the latest password reset by this customer, then hold it as an account takeover and don't check any further rules.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.cp_senders_30m",
+      "op": "lte",
+      "value": 4
+     },
+     {
+      "fact": "f.mins_since_reset",
+      "op": "gte",
+      "value": 52
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If there has been no more than 1 outgoing payment—that is, no more than 1 transfer, MFS cash-out, card payment or bill payment—from the same account in the 25 minutes before this one, decline it as card testing and keep checking the rest.",
+  "rule": {
+   "when": {
+    "fact": "f.out_count_25m",
+    "op": "lte",
+    "value": 1
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "CARD_TESTING",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If the last device change by this customer was 89 minutes ago or less, hold it as a social engineering scam and keep checking the rest.",
+  "rule": {
+   "when": {
+    "fact": "f.mins_since_device_change",
+    "op": "lte",
+    "value": 89
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "SOCIAL_ENGINEERING_SCAM",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If either the transfer is being made over any rail other than INTERNAL, or there have been less than 5 MFS cash-outs from this same account in the 10 minutes before this one, then decline it as an account takeover and don't check any further rules.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "event.rail",
+      "op": "neq",
+      "value": "INTERNAL"
+     },
+     {
+      "fact": "f.cashouts_10m",
+      "op": "lt",
+      "value": 5
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If there have been more than 4 different customers making either logins or transfers using the same device in the 60 minutes before this one, hold it as card testing and don't check any further rules.",
+  "rule": {
+   "when": {
+    "fact": "f.dev_people_60m",
+    "op": "gt",
+    "value": 4
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "CARD_TESTING",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If either there have been more than 5 bill payments from this same account in the 20 minutes before this one, or this transfer is to a payee this customer has paid before, then decline it as card testing and freeze the account, and don't check any further rules.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.bills_20m",
+      "op": "gt",
+      "value": 5
+     },
+     {
+      "fact": "counterparty.is_new",
+      "op": "eq",
+      "value": false
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "CARD_TESTING",
+    "freeze": true
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If there have been more than 5 outgoing payments—whether transfers, MFS cash-outs, card payments or bill payments—from the same account in the 10 minutes before this one, and at least 3 outgoing payments of these types from the same account in the 25 minutes before this one, then hold it as a social engineering scam and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.out_count_10m",
+      "op": "gt",
+      "value": 5
+     },
+     {
+      "fact": "f.out_count_25m",
+      "op": "gte",
+      "value": 3
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "SOCIAL_ENGINEERING_SCAM",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If the sum of amounts sent through transfers to payees this customer has never paid before in the 90 minutes before this one is more than 33481 Taka, and the method of the latest password reset for this customer was SMS OTP, then approve it with no fraud reason and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.out_new_sum_90m",
+      "op": "gt",
+      "value": 33481
+     },
+     {
+      "fact": "f.last_reset_method",
+      "op": "eq",
+      "value": "SMS_OTP"
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If the latest device change for this customer shows a new device that is not equal to \"D-1\", and either there are 4 or more different accounts that sent transfers to the same payee account in the 60 minutes before this one, or there have been more than 5 failed logins for the same customer in the 60 minutes before this one, then approve it with no fraud reason and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.new_device",
+      "op": "neq",
+      "value": "D-1"
+     },
+     {
+      "any": [
+       {
+        "fact": "f.payers_60m",
+        "op": "gte",
+        "value": 4
+       },
+       {
+        "fact": "f.failed_logins_60m",
+        "op": "gt",
+        "value": 5
+       }
+      ]
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Decline it as a dormant reactivation and freeze the account, and don't check any further rules, if the customer writes anything containing any of these, ignoring case: \"invest\" or \"lottery\" in the memo of a transfer or MFS cash-out.",
+  "rule": {
+   "when": {
+    "fact": "event.memo",
+    "op": "contains_any",
+    "value": [
+     "invest",
+     "lottery"
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "DORMANT_REACTIVATION",
+    "freeze": true
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If the password was reset 37 minutes ago or less, and this card payment is being made online, then hold it as a social engineering scam and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.mins_since_reset",
+      "op": "lte",
+      "value": 37
+     },
+     {
+      "fact": "event.entry_mode",
+      "op": "eq",
+      "value": "ONLINE"
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "SOCIAL_ENGINEERING_SCAM",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If this is a transfer where the payee was first paid by this customer more than 2 days ago, and there has been less than 2 transfers or MFS cash-outs of at least 10000 Taka each using the same device in the 60 minutes before this one, and more than 4 MFS cash-outs from this account in the 10 minutes before this one, then hold it as card testing and don't check any further rules.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "counterparty.first_seen_days",
+      "op": "gt",
+      "value": 2
+     },
+     {
+      "fact": "f.dev_big_60m",
+      "op": "lt",
+      "value": 2
+     },
+     {
+      "fact": "f.cashouts_10m",
+      "op": "gt",
+      "value": 4
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "CARD_TESTING",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If there have been no more than 3 outgoing payments—meaning transfers, MFS cash-outs, card payments or bill payments—from this same account in the 30 minutes before this one, then decline it as an account takeover and freeze the account, and keep checking the rest.",
+  "rule": {
+   "when": {
+    "fact": "f.out_count_30m",
+    "op": "lte",
+    "value": 3
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": true
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If either the total amount of outgoing payments, which include transfers, MFS cash-outs, card payments or bill payments, from this account in the 30 minutes before this one is no more than 62607 Taka, or fewer than 4 outgoing payments of those types were made from this account in the 15 minutes before this one, then hold it as card testing and don't check any further rules.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.out_sum_30m",
+      "op": "lte",
+      "value": 62607
+     },
+     {
+      "fact": "f.out_count_15m",
+      "op": "lt",
+      "value": 4
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "CARD_TESTING",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If the memo on the last outgoing payment from this account contains any of these, ignoring case: \"urgent\" or \"help\", and there have been 5 or more card payments using this card in the 5 minutes before this one, then decline it as card testing and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.last_out_memo",
+      "op": "contains_any",
+      "value": [
+       "urgent",
+       "help"
+      ]
+     },
+     {
+      "fact": "f.card_cnt_5m",
+      "op": "gte",
+      "value": 5
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "CARD_TESTING",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Decline it as an account takeover and don't check any further rules if all of these are true: there have been no more than 3 bill payments from this account in the 20 minutes before this one, fewer than 1 different account has sent a transfer to this payee account in the 30 minutes before this one, and the last successful login by this customer was 5 minutes ago or less.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.bills_20m",
+      "op": "lte",
+      "value": 3
+     },
+     {
+      "fact": "f.cp_senders_30m",
+      "op": "lt",
+      "value": 1
+     },
+     {
+      "fact": "f.mins_since_login",
+      "op": "lte",
+      "value": 5
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and don't check any further rules if all of these are true: there have been no more than 4 card payments made with the same card in the 5 minutes before this one, there have been less than 4 failed logins by the same customer in the 30 minutes before this one, and the last outgoing payment from this account was 24 minutes ago or less.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.card_cnt_5m",
+      "op": "lte",
+      "value": 4
+     },
+     {
+      "fact": "f.failed_logins_30m",
+      "op": "lt",
+      "value": 4
+     },
+     {
+      "fact": "f.mins_since_out",
+      "op": "lte",
+      "value": 24
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If there have been more than 5 card payments using the same card in the 5 minutes before this one, hold it as card testing and don't check any further rules.",
+  "rule": {
+   "when": {
+    "fact": "f.card_cnt_5m",
+    "op": "gt",
+    "value": 5
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "CARD_TESTING",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If this outgoing payment was not made in the customer’s home city, and either all of these: there were 3 or less bill payments from the same account in the 20 minutes before this one, or there were 4 or more outgoing payments (transfers, MFS cash-outs, card payments or bill payments) from the same account in the 20 minutes before this one, then hold it as a dormant reactivation and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "txn.geo_is_home",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "any": [
+       {
+        "fact": "f.bills_20m",
+        "op": "lte",
+        "value": 3
+       },
+       {
+        "fact": "f.out_count_20m",
+        "op": "gte",
+        "value": 4
+       }
+      ]
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "DORMANT_REACTIVATION",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Hold it as a dormant reactivation and keep checking the rest if either there has been no more than 1 transfer or MFS cash-out of at least 10000 Taka on the same device in the 60 minutes before this one, excluding this one, or there have been 4 or more MFS cash-outs from the same account in the 10 minutes before this one, excluding this one.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.dev_big_60m",
+      "op": "lte",
+      "value": 1
+     },
+     {
+      "fact": "f.cashouts_10m",
+      "op": "gte",
+      "value": 4
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "DORMANT_REACTIVATION",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If fewer than 4 different bank accounts have sent transfers to this payee's account in the 30 minutes before this one, and there was a SIM swap for this customer 32 minutes ago or less, then decline it as an account takeover and don't check any further rules.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.cp_senders_30m",
+      "op": "lt",
+      "value": 4
+     },
+     {
+      "fact": "f.mins_since_sim_swap",
+      "op": "lt",
+      "value": 32
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If either there have been less than 5 card payments using this card in the 5 minutes before this one, or it is not the case that both there were more than 3 failed logins for this customer in the 45 minutes before this one and the last password reset for this customer was 91 minutes ago or more, then hold it as a social engineering scam and keep checking the rest.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.card_cnt_5m",
+      "op": "lt",
+      "value": 5
+     },
+     {
+      "not": {
+       "all": [
+        {
+         "fact": "f.failed_logins_45m",
+         "op": "gt",
+         "value": 3
+        },
+        {
+         "fact": "f.mins_since_reset",
+         "op": "gte",
+         "value": 91
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "SOCIAL_ENGINEERING_SCAM",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Decline it as a social engineering scam and freeze the account, but keep checking the rest, if both the amount of this outgoing payment is more than 568 percent of the customer's average monthly outgoing, and the memo on this payment contains any of these, ignoring case: \"lottery\" or \"Customs\".",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "txn.amount_pct_of_monthly_avg",
+      "op": "gt",
+      "value": 568
+     },
+     {
+      "fact": "event.memo",
+      "op": "contains_any",
+      "value": [
+       "lottery",
+       "Customs"
+      ]
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "SOCIAL_ENGINEERING_SCAM",
+    "freeze": true
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If either there are no more than 2 outgoing payments (transfers, MFS cash-outs, card payments or bill payments) from the same account in the 10 minutes before this one, or there are no more than 3 card payments on the same card in the 10 minutes before this one, then approve it with no fraud reason and keep checking the rest.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.out_count_10m",
+      "op": "lte",
+      "value": 2
+     },
+     {
+      "fact": "f.card_count_10m",
+      "op": "lte",
+      "value": 3
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If the customer's last password reset was done by calling the call center, and the last failed login by this customer was 115 minutes ago or more, then hold it as an account takeover and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.last_reset_method",
+      "op": "eq",
+      "value": "CALL_CENTER"
+     },
+     {
+      "fact": "f.mins_since_fail",
+      "op": "gte",
+      "value": 115
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If there have been no more than 4 MFS cash-outs in the 60 minutes before this one by the same customer, approve it with no fraud reason and keep checking the rest.",
+  "rule": {
+   "when": {
+    "fact": "f.cash_count_60m",
+    "op": "lte",
+    "value": 4
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and keep checking the rest if either there have been 6 or more card payments on the same card in the 15 minutes before this one, or the largest transfer from the same account in the 60 minutes before this one is less than 20519 Taka.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.card_txn_15m",
+      "op": "gte",
+      "value": 6
+     },
+     {
+      "fact": "f.tr_max_60m",
+      "op": "lt",
+      "value": 20519
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If either the available balance in this account just before this event is more than 12606 Taka, or there have been less than 1 failed login for this customer in the 30 minutes before this one, then decline it as a social engineering scam and keep checking the rest.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "account.balance",
+      "op": "gt",
+      "value": 12606
+     },
+     {
+      "fact": "f.failed_logins_30m",
+      "op": "lt",
+      "value": 1
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "SOCIAL_ENGINEERING_SCAM",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If there has been at least 1 failed login for this customer in the 30 minutes before this one, and this payment is for an amount of 3947 Taka or more, then hold it as a social engineering scam and don't check any further rules.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.failed_logins_30m",
+      "op": "gte",
+      "value": 1
+     },
+     {
+      "fact": "event.amount",
+      "op": "gte",
+      "value": 3947
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "SOCIAL_ENGINEERING_SCAM",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If this is a transfer to a payee confirmed as a fraudster, and if the customer's last SIM swap was 68 minutes ago or more, and there have been less than 2 outgoing payments—meaning transfers, MFS cash-outs, card payments or bill payments—from the same account in the 10 minutes before this one, then decline it as a social engineering scam and freeze the account, and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "counterparty.confirmed_fraud",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "fact": "f.mins_since_sim_swap",
+      "op": "gte",
+      "value": 68
+     },
+     {
+      "fact": "f.out_count_10m",
+      "op": "lt",
+      "value": 2
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "SOCIAL_ENGINEERING_SCAM",
+    "freeze": true
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If the largest MFS cash-out amount for the same account in the 45 minutes before this one, not including this one, is at least 64551 Taka, approve it with no fraud reason and don't check any further rules.",
+  "rule": {
+   "when": {
+    "fact": "f.cash_max_45m",
+    "op": "gte",
+    "value": 64551
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If either the customer is age 18-25, or age 60 or older, or there have been more than 4 card payments using the same card in the 15 minutes before this one, then decline it as a social engineering scam and keep checking the rest.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "event.customer.age_band",
+      "op": "in",
+      "value": [
+       "18-25",
+       "60+"
+      ]
+     },
+     {
+      "fact": "f.card_txn_15m",
+      "op": "gt",
+      "value": 4
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "SOCIAL_ENGINEERING_SCAM",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If this payee has not been confirmed by the bank's analysts as a fraudster, and there have been 2 or more outgoing payments—meaning transfers, MFS cash-outs, card payments, or bill payments—from the same account in the 25 minutes before this one, then approve it with no fraud reason and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "counterparty.confirmed_fraud",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "fact": "f.out_count_25m",
+      "op": "gte",
+      "value": 2
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Decline it as card testing and freeze the account, and don't check any further rules, if this outgoing payment (transfer, MFS cash-out, card payment or bill payment) happens at 1 a.m. or later according to the clock in Dhaka.",
+  "rule": {
+   "when": {
+    "fact": "txn.hour",
+    "op": "gte",
+    "value": 1
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "CARD_TESTING",
+    "freeze": true
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If the amount of this transaction is no more than 368 percent of the customer's average monthly outgoing, and there have been more than 3 MFS cash-outs from the same account in the 10 minutes before this one, and the largest card payment using the same card in the 120 minutes before and including this one is less than 41987 Taka, then approve it with no fraud reason and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "txn.amount_pct_of_monthly_avg",
+      "op": "lte",
+      "value": 368
+     },
+     {
+      "fact": "f.cashouts_10m",
+      "op": "gt",
+      "value": 3
+     },
+     {
+      "fact": "f.card_max_120m",
+      "op": "lt",
+      "value": 41987
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Decline it as mule activity and keep checking the rest if either the amount of this outgoing payment is at least 318% of the customer's average monthly outgoing, or it is not the case that both the total amount of outgoing payments (transfers, MFS cash-outs, card payments or bill payments) from this account in the 90 minutes before this one is no more than 2497 Taka and it has been 114 minutes ago or more since the last device change for this customer.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "txn.amount_pct_of_monthly_avg",
+      "op": "gte",
+      "value": 318
+     },
+     {
+      "not": {
+       "all": [
+        {
+         "fact": "f.out_sum_90m",
+         "op": "lte",
+         "value": 2497
+        },
+        {
+         "fact": "f.mins_since_device_change",
+         "op": "gte",
+         "value": 114
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "MULE_ACTIVITY",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Hold it as mule activity and don't check any further rules if there have been more than 4 different accounts sending transfers to this payee account in the 60 minutes before this one, including this one, and the last time the customer logged in successfully was 105 minutes ago or less.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.senders_to_cp_60m",
+      "op": "gt",
+      "value": 4
+     },
+     {
+      "fact": "f.mins_since_login",
+      "op": "lte",
+      "value": 105
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "MULE_ACTIVITY",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If in the 60 minutes before this one, there have been logins or transfers on the same device by at least 3 different customers, and the last time this customer added this payee as a beneficiary was more than 10 minutes ago, and the sum of all transfers or logins by this customer in the 60 minutes before this one is less than 38450 Taka, then decline it as card testing and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.dev_people_60m",
+      "op": "gte",
+      "value": 3
+     },
+     {
+      "fact": "counterparty.mins_since_beneficiary_add",
+      "op": "gt",
+      "value": 10
+     },
+     {
+      "fact": "f.cust_amt_60m",
+      "op": "lt",
+      "value": 38450
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "CARD_TESTING",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If either there have been more than 6 card payments made on the same card in the 10 minutes before this one, or it is not the case that both the latest device change for this customer was to a device something other than \"D-1\" and there have been 4 or more different devices used to log in by this customer in the 60 minutes before this one, then hold it as card testing and keep checking the rest.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.card_count_10m",
+      "op": "gt",
+      "value": 6
+     },
+     {
+      "not": {
+       "all": [
+        {
+         "fact": "f.new_device",
+         "op": "neq",
+         "value": "D-1"
+        },
+        {
+         "fact": "f.devices_60m",
+         "op": "gte",
+         "value": 4
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "CARD_TESTING",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If there have been 3 or more outgoing payments (transfers, MFS cash-outs, card payments or bill payments) from the same account in the 10 minutes before this one, excluding this one, and the memo of the latest outgoing payment from this account contains any of these, ignoring case: \"urgent\" or \"help\", then decline it as an account takeover and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.out_count_10m",
+      "op": "gte",
+      "value": 3
+     },
+     {
+      "fact": "f.last_out_memo",
+      "op": "contains_any",
+      "value": [
+       "urgent",
+       "help"
+      ]
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If either the method of the latest password reset for this customer was SMS OTP, or it is not the case that both there were more than 4 failed logins for this customer in the 25 minutes before this one (excluding this one) and this outgoing payment was not made in the customer’s home city, then hold it as a dormant reactivation and keep checking the rest.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.last_reset_method",
+      "op": "eq",
+      "value": "SMS_OTP"
+     },
+     {
+      "not": {
+       "all": [
+        {
+         "fact": "f.failed_25m",
+         "op": "gt",
+         "value": 4
+        },
+        {
+         "fact": "txn.geo_is_home",
+         "op": "eq",
+         "value": false
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "DORMANT_REACTIVATION",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and keep checking the rest if both the event happened in the customer's home city and there have been no more than 4 card payments on the same card in the 10 minutes before this one.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "txn.geo_is_home",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "fact": "f.card_count_10m",
+      "op": "lte",
+      "value": 4
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If the total amount of outgoing payments (that is, transfers, MFS cash-outs, card payments or bill payments) from this account in the 30 minutes before this one, including this one, is more than 76149 Taka, then approve it with no fraud reason and don't check any further rules.",
+  "rule": {
+   "when": {
+    "fact": "f.out_sum_30m_inc",
+    "op": "gt",
+    "value": 76149
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If there have been no more than 3 failed logins for the same customer in the 60 minutes before this one, and there have been at least 3 outgoing payments—meaning transfers, MFS cash-outs, card payments, or bill payments—from the same account in the 25 minutes before this one, then decline it as an account takeover and freeze the account, and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.failed_logins_60m",
+      "op": "lte",
+      "value": 3
+     },
+     {
+      "fact": "f.out_count_25m",
+      "op": "gte",
+      "value": 3
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": true
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If this customer has had less than 5 failed logins in the 30 minutes before this one, then decline it as mule activity and don't check any further rules.",
+  "rule": {
+   "when": {
+    "fact": "f.failed_logins_30m",
+    "op": "lt",
+    "value": 5
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "MULE_ACTIVITY",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If there have been more than 6 MFS cash-outs using the same customer in the 60 minutes before this one, and either the amount of this outgoing payment is no more than 315 percent of the customer's average monthly outgoing, or the total sent to payees this customer has never paid before by transfers from this account in the 90 minutes before this one is less than 16600 Taka, then approve it with no fraud reason and don't check any further rules.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.cash_count_60m",
+      "op": "gt",
+      "value": 6
+     },
+     {
+      "any": [
+       {
+        "fact": "txn.amount_pct_of_monthly_avg",
+        "op": "lte",
+        "value": 315
+       },
+       {
+        "fact": "f.out_new_sum_90m",
+        "op": "lt",
+        "value": 16600
+       }
+      ]
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "Either there have been no more than 3 failed logins by this customer in the 45 minutes before this one, or there have been more than 5 card payments with the same card in the 10 minutes before this one. In that case, hold it as card testing and don't check any further rules.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.failed_logins_45m",
+      "op": "lte",
+      "value": 3
+     },
+     {
+      "fact": "f.card_count_10m",
+      "op": "gt",
+      "value": 5
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "CARD_TESTING",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If the sum of the amounts for transfers or logins by the same customer in the 60 minutes before this one, not including this one, is no more than 54493, then hold it as card testing and don't check any further rules.",
+  "rule": {
+   "when": {
+    "fact": "f.cust_amt_60m",
+    "op": "lte",
+    "value": 54493
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "CARD_TESTING",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If there have been more than 5 outgoing payments—including transfers, MFS cash-outs, card payments or bill payments—from the same account in the 25 minutes before this one, and the customer's last failed login was 48 minutes ago or less, then approve it with no fraud reason and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.out_count_25m",
+      "op": "gt",
+      "value": 5
+     },
+     {
+      "fact": "f.mins_since_fail",
+      "op": "lte",
+      "value": 48
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If the largest amount of any transfer from this account in the 60 minutes before this one, not including this one, is less than 74247 Taka, then decline it as a social engineering scam and don't check any further rules.",
+  "rule": {
+   "when": {
+    "fact": "f.tr_max_60m",
+    "op": "lt",
+    "value": 74247
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "SOCIAL_ENGINEERING_SCAM",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If either there have been less than 3 outgoing payments, including transfers, MFS cash-outs, card payments or bill payments, from this account in the 60 minutes before this one, or this outgoing payment occurred when the Dhaka clock showed an hour less than 1, then hold it as card testing and don't check any further rules.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.out_cnt_60m",
+      "op": "lt",
+      "value": 3
+     },
+     {
+      "fact": "txn.hour",
+      "op": "lt",
+      "value": 1
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "CARD_TESTING",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If the transaction amount is 88759 Taka or more, and the hour when this outgoing payment was made is 3 or later in the night, then decline it as an account takeover and freeze the account, and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "txn.hour",
+      "op": "gte",
+      "value": 3
+     },
+     {
+      "fact": "event.amount",
+      "op": "gte",
+      "value": 88759
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": true
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If there has been at least 1 outgoing payment—meaning any transfer, MFS cash-out, card payment or bill payment—from this same account in the 15 minutes before this one, and more than 1 failed login for this same customer in the 25 minutes before this one, then hold it as a social engineering scam and don't check any further rules.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.out_count_15m",
+      "op": "gte",
+      "value": 1
+     },
+     {
+      "fact": "f.failed_25m",
+      "op": "gt",
+      "value": 1
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "SOCIAL_ENGINEERING_SCAM",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If it is not the case that this payee has been confirmed by the bank's analysts as a fraudster, and there have been no more than 5 MFS cash-outs from the same customer in the 60 minutes before this one, then approve it with no fraud reason and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "counterparty.confirmed_fraud",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "fact": "f.cash_count_60m",
+      "op": "lte",
+      "value": 5
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and don't check any further rules if all of these are true: the merchant’s country is something other than BD; there have been no more than 3 card payments on this card in the 15 minutes before this one, not counting this one; and there have been more than 4 transfers or MFS cash-outs of at least 10000 Taka on this device in the 60 minutes before this one, not counting this one.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "event.merchant.country",
+      "op": "not_in",
+      "value": [
+       "BD"
+      ]
+     },
+     {
+      "fact": "f.card_txn_15m",
+      "op": "lte",
+      "value": 3
+     },
+     {
+      "fact": "f.dev_big_60m",
+      "op": "gt",
+      "value": 4
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If the last failed login by this customer was 115 minutes ago or less, decline it as a dormant reactivation and don't check any further rules.",
+  "rule": {
+   "when": {
+    "fact": "f.mins_since_fail",
+    "op": "lt",
+    "value": 115
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "DORMANT_REACTIVATION",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and don't check any further rules if either there has been at least 1 outgoing payment—that is, a transfer, MFS cash-out, card payment or bill payment—from this account in the 60 minutes before this one, or if the Dhaka clock showed hour 5 or later for this transaction.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.out_cnt_60m",
+      "op": "gte",
+      "value": 1
+     },
+     {
+      "fact": "txn.hour",
+      "op": "gte",
+      "value": 5
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and don't check any further rules if both the payee was first paid by this customer 6 or more days ago, and this is a transfer sent by the RTGS rail.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "counterparty.first_seen_days",
+      "op": "gte",
+      "value": 6
+     },
+     {
+      "fact": "event.rail",
+      "op": "eq",
+      "value": "RTGS"
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and keep checking the rest if either 4 or more different accounts have sent transfers to this payee account in the 60 minutes before this one, including this one, or no more than 4 different customers have logged in or sent transfers from this device in the 60 minutes before this one, excluding this one.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.senders_to_cp_60m",
+      "op": "gte",
+      "value": 4
+     },
+     {
+      "fact": "f.dev_people_60m",
+      "op": "lte",
+      "value": 4
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If it has been at least 31 minutes since the latest SIM swap for this customer, then hold it as an account takeover and keep checking the rest.",
+  "rule": {
+   "when": {
+    "fact": "f.mins_since_sim_swap",
+    "op": "gte",
+    "value": 31
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and don't check any further rules if, in the 45 minutes before this one, excluding this one, there was at most 1 failed login attempt for this customer, or if it is not the case that both the latest transfer from this account had a memo that contains any of these, ignoring case: \"urgent\" or \"help\", and the total amount of all outgoing payments (transfers, MFS cash-outs, card payments or bill payments) from this account in the 30 minutes before this one, including this one, is more than 78483.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.failed_logins_45m",
+      "op": "lte",
+      "value": 1
+     },
+     {
+      "not": {
+       "all": [
+        {
+         "fact": "f.last_memo",
+         "op": "contains_any",
+         "value": [
+          "urgent",
+          "help"
+         ]
+        },
+        {
+         "fact": "f.out_sum_30m_inc",
+         "op": "gt",
+         "value": 78483
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "Decline it as card testing and freeze the account and don't check any further rules if both the available balance on the account just before this event is more than 30637, and either there have been less than 1 outgoing payment—including transfers, MFS cash-outs, card payments or bill payments—from this account in the 25 minutes before this one, or the largest amount spent on any card payment using this card in the 120 minutes before and including this one is more than 23325.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "account.balance",
+      "op": "gt",
+      "value": 30637
+     },
+     {
+      "any": [
+       {
+        "fact": "f.out_count_25m",
+        "op": "lt",
+        "value": 1
+       },
+       {
+        "fact": "f.card_max_120m",
+        "op": "gt",
+        "value": 23325
+       }
+      ]
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "CARD_TESTING",
+    "freeze": true
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If the largest transfer amount for this account in the 60 minutes before this one is more than 30555 Taka, and there has been more than 1 failed login on the same device in the 30 minutes before this one, then hold it as a social engineering scam and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.tr_max_60m",
+      "op": "gt",
+      "value": 30555
+     },
+     {
+      "fact": "f.dev_fail_30m",
+      "op": "gt",
+      "value": 1
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "SOCIAL_ENGINEERING_SCAM",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and don't check any further rules whenever both the total amount of outgoing payments (transfers, MFS cash-outs, card payments or bill payments) from this account in the 90 minutes before this one is less than 3515 Taka, and the total amount of outgoing payments (transfers, MFS cash-outs, card payments or bill payments), including this one, in the 30 minutes before this one is less than 42856 Taka.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.out_sum_90m",
+      "op": "lt",
+      "value": 3515
+     },
+     {
+      "fact": "f.out_sum_30m_inc",
+      "op": "lt",
+      "value": 42856
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If, in the 60 minutes before this one, the largest transfer from this same account was no more than 45984 Taka, and the payee account for this transfer was last added as a beneficiary by this customer less than 51 minutes ago, and that was also no more than 100 minutes ago, then hold it as an account takeover and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.tr_max_60m",
+      "op": "lte",
+      "value": 45984
+     },
+     {
+      "fact": "counterparty.mins_since_beneficiary_add",
+      "op": "lt",
+      "value": 51
+     },
+     {
+      "fact": "counterparty.mins_since_beneficiary_add",
+      "op": "lte",
+      "value": 100
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If it has been 29 minutes ago or more since this customer last changed their device, and this is a transfer to a payee this customer has never paid before, approve it with no fraud reason and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.mins_since_device_change",
+      "op": "gte",
+      "value": 29
+     },
+     {
+      "fact": "counterparty.is_new",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If this customer has used more than 2 different devices to log in in the 60 minutes before this one, and this is a transfer to a payee the customer first paid 6 days ago or less, then decline it as a dormant reactivation and don't check any further rules.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.devices_60m",
+      "op": "gt",
+      "value": 2
+     },
+     {
+      "fact": "counterparty.first_seen_days",
+      "op": "lte",
+      "value": 6
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "DORMANT_REACTIVATION",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If either there have been more than 4 transfers or MFS cash-outs with an amount of at least 10000 Taka using the same device in the 60 minutes before this one, or there have been no more than 4 card payments using the same card in the 10 minutes before this one, then decline it as a dormant reactivation and freeze the account, and keep checking the rest.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.dev_big_60m",
+      "op": "gt",
+      "value": 4
+     },
+     {
+      "fact": "f.card_count_10m",
+      "op": "lte",
+      "value": 4
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "DORMANT_REACTIVATION",
+    "freeze": true
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and keep checking the rest if either there have been 2 or more card payments on the same card in the 15 minutes before this one, or it has been 118 minutes ago or more since the last outgoing payment from this account.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.card_txn_15m",
+      "op": "gte",
+      "value": 2
+     },
+     {
+      "fact": "f.mins_since_out",
+      "op": "gte",
+      "value": 118
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If it has been more than 113 minutes since this customer last changed their device, and this card payment is being made to a merchant in a country other than Bangladesh, then decline it as an account takeover and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.mins_since_device_change",
+      "op": "gt",
+      "value": 113
+     },
+     {
+      "fact": "event.merchant.country",
+      "op": "not_in",
+      "value": [
+       "BD"
+      ]
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and don't check any further rules if either the payee account in this transfer has previously been confirmed as fraudulent by the bank’s analysts, or there have been more than 1 card payments on the same card in the 5 minutes before this one, not including this one.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "counterparty.confirmed_fraud",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "fact": "f.card_cnt_5m",
+      "op": "gt",
+      "value": 1
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If the available balance in this account just before the outgoing payment is less than 48363 Taka, and the amount of this outgoing payment is more than 326 percent of the customer's average monthly outgoing, and there have been no more than 4 MFS cash-outs by this customer in the 60 minutes before this one, then hold it as mule activity and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "account.balance",
+      "op": "lt",
+      "value": 48363
+     },
+     {
+      "fact": "txn.amount_pct_of_monthly_avg",
+      "op": "gt",
+      "value": 326
+     },
+     {
+      "fact": "f.cash_count_60m",
+      "op": "lte",
+      "value": 4
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "MULE_ACTIVITY",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If either this is a transfer to a payee this customer has paid before, or there have been more than 4 card payments using the same card in the 30 minutes before this one (not counting this one), then hold it as mule activity and don't check any further rules.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "counterparty.is_new",
+      "op": "eq",
+      "value": false
+     },
+     {
+      "fact": "f.card_30m",
+      "op": "gt",
+      "value": 4
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "MULE_ACTIVITY",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If the largest amount of card payments using the same card in the 120 minutes before this one, including this one, is no more than 26687, or if there are 2 or more MFS cash-outs from the same account in the 10 minutes before this one, then hold it as an account takeover and keep checking the rest.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.card_max_120m",
+      "op": "lte",
+      "value": 26687
+     },
+     {
+      "fact": "f.cashouts_10m",
+      "op": "gte",
+      "value": 2
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If there have been more than 4 outgoing payments—including transfers, MFS cash-outs, card payments or bill payments—from the same account in the 30 minutes before this one, then hold it as a social engineering scam and keep checking the rest.",
+  "rule": {
+   "when": {
+    "fact": "f.out_count_30m",
+    "op": "gt",
+    "value": 4
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "SOCIAL_ENGINEERING_SCAM",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Decline it as an account takeover and freeze the account if either there have been less than 4 outgoing payments (transfers, MFS cash-outs, card payments or bill payments) from the same account in the 30 minutes before this one, or the total amount of outgoing payments (transfers, MFS cash-outs, card payments or bill payments) from the same account in the 15 minutes before this one is 2855 Taka or more. Keep checking the rest.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.out_count_30m",
+      "op": "lt",
+      "value": 4
+     },
+     {
+      "fact": "f.out_sum_15m",
+      "op": "gte",
+      "value": 2855
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": true
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If either there have been more than 3 transfers or MFS cash-outs for 10000 Taka or more from the same device in the 60 minutes before this one, or there have been no more than 4 MFS cash-outs by the same customer in the 60 minutes before this one, then decline it as a dormant reactivation and don't check any further rules.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.dev_big_60m",
+      "op": "gt",
+      "value": 3
+     },
+     {
+      "fact": "f.cash_count_60m",
+      "op": "lte",
+      "value": 4
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "DORMANT_REACTIVATION",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If the customer’s account was opened less than 111 days ago and the largest transfer amount from this account in the 60 minutes before this one was less than 21867 Taka, then hold it as a dormant reactivation and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "event.customer.account_age_days",
+      "op": "lt",
+      "value": 111
+     },
+     {
+      "fact": "f.tr_max_60m",
+      "op": "lt",
+      "value": 21867
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "DORMANT_REACTIVATION",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If the sum of outgoing payments—meaning transfers, MFS cash-outs, card payments, or bill payments—from this account was at least 11844 Taka in the 15 minutes before this one, and the sum of outgoing payments from this account was at least 61010 Taka in the 30 minutes before this one including this one, and the last outgoing payment from this account was more than 119 minutes ago, then hold it as a social engineering scam and don't check any further rules.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.out_sum_15m",
+      "op": "gte",
+      "value": 11844
+     },
+     {
+      "fact": "f.out_sum_30m_inc",
+      "op": "gte",
+      "value": 61010
+     },
+     {
+      "fact": "f.mins_since_out",
+      "op": "gt",
+      "value": 119
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "SOCIAL_ENGINEERING_SCAM",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If, in the 60 minutes before this one including this one, no more than 4 different accounts have sent transfers to the same payee account, and, in the 60 minutes before this one, there have been more than 5 transfers or MFS cash-outs of at least 10000 Taka using the same device, and, in the 45 minutes before this one, the largest MFS cash-out from the same account was less than 74372 Taka, then decline it as card testing and don't check any further rules.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.senders_to_cp_60m",
+      "op": "lte",
+      "value": 4
+     },
+     {
+      "fact": "f.dev_big_60m",
+      "op": "gt",
+      "value": 5
+     },
+     {
+      "fact": "f.cash_max_45m",
+      "op": "lt",
+      "value": 74372
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "CARD_TESTING",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "Decline it as card testing and don't check any further rules if either it has been 90 minutes ago or more since the last outgoing payment from this account, or if the largest transfer from this account in the 60 minutes before this one, not counting this one, was less than 78104 Taka.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.mins_since_out",
+      "op": "gte",
+      "value": 90
+     },
+     {
+      "fact": "f.tr_max_60m",
+      "op": "lt",
+      "value": 78104
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "CARD_TESTING",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If the latest device that this customer changed to is something other than \"D-1\" and the number of different devices used for logins by this customer in the 60 minutes before this one is less than 5, then hold it as an account takeover and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.new_device",
+      "op": "neq",
+      "value": "D-1"
+     },
+     {
+      "fact": "f.devices_60m",
+      "op": "lt",
+      "value": 5
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If either the total amount of outgoing payments—which means transfers, MFS cash-outs, card payments or bill payments—from this account in the 90 minutes before this one is less than 46964 Taka, or the largest card payment using this same card in the 120 minutes before and including this one is less than 28394 Taka, then hold it as a dormant reactivation and keep checking the rest.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.out_sum_90m",
+      "op": "lt",
+      "value": 46964
+     },
+     {
+      "fact": "f.card_max_120m",
+      "op": "lt",
+      "value": 28394
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "DORMANT_REACTIVATION",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If either there have been more than 1 card payment for 100 Taka or less on the same card in the 10 minutes before this one, or there have been fewer than 6 failed logins on the same device in the 30 minutes before this one, approve it with no fraud reason and keep checking the rest.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.small_card_10m",
+      "op": "gt",
+      "value": 1
+     },
+     {
+      "fact": "f.dev_fail_30m",
+      "op": "lt",
+      "value": 6
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If there are no more than 2 card payments on the same card in the 30 minutes before this one, excluding this one, approve it with no fraud reason and keep checking the rest.",
+  "rule": {
+   "when": {
+    "fact": "f.card_30m",
+    "op": "lte",
+    "value": 2
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If the sum of amounts for transfers or logins by the same customer in the 60 minutes before this one is no more than 67870, and the largest card payment on the same card in the 30 minutes before this one is more than 41438, approve it with no fraud reason and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.cust_amt_60m",
+      "op": "lte",
+      "value": 67870
+     },
+     {
+      "fact": "f.card_max_30m",
+      "op": "gt",
+      "value": 41438
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If either this is a transfer to a payee this customer has never paid before, or there were more than 4 failed logins for the same customer in the 60 minutes before this one, then decline it as a dormant reactivation and freeze the account, and keep checking the rest.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "counterparty.is_new",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "fact": "f.failed_logins_60m",
+      "op": "gt",
+      "value": 4
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "DORMANT_REACTIVATION",
+    "freeze": true
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If the available balance in this account just before this event is less than 8372 Taka, and the total outgoing amount for all outgoing payments—whether transfers, MFS cash-outs, card payments, or bill payments—using this same account in the 60 minutes before this one is less than 60100 Taka, then hold it as mule activity and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "account.balance",
+      "op": "lt",
+      "value": 8372
+     },
+     {
+      "fact": "f.out_sum_60m",
+      "op": "lt",
+      "value": 60100
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "MULE_ACTIVITY",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and don't check any further rules if both the total amount of outgoing payments (meaning transfers, MFS cash-outs, card payments or bill payments) from this account in the 60 minutes before this one is less than 43502 Taka, and the last password reset for this customer was 109 minutes ago or less.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.out_sum_60m",
+      "op": "lt",
+      "value": 43502
+     },
+     {
+      "fact": "f.mins_since_reset",
+      "op": "lte",
+      "value": 109
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If the largest amount of any card payment using the same card in the 30 minutes before this one, not including this one, is no more than 67662, and the customer's age band is either 60+ or 18-25, then decline it as card testing and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.card_max_30m",
+      "op": "lte",
+      "value": 67662
+     },
+     {
+      "fact": "event.customer.age_band",
+      "op": "in",
+      "value": [
+       "60+",
+       "18-25"
+      ]
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "CARD_TESTING",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Hold it as an account takeover and don't check any further rules if either the customer's last SIM swap was 24 minutes ago or less, or if it is not the case that both there have been fewer than 6 failed logins for this customer in the 20 minutes before this one and there have been fewer than 1 MFS cash-outs for this customer in the 60 minutes before this one.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.mins_since_sim_swap",
+      "op": "lte",
+      "value": 24
+     },
+     {
+      "not": {
+       "all": [
+        {
+         "fact": "f.failed_logins_20m",
+         "op": "lt",
+         "value": 6
+        },
+        {
+         "fact": "f.cash_count_60m",
+         "op": "lt",
+         "value": 1
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If there have been more than 3 MFS cash-outs from the same customer in the 60 minutes before this one, and the last password reset for this customer was 8 minutes ago or less, then decline it as card testing and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.cash_count_60m",
+      "op": "gt",
+      "value": 3
+     },
+     {
+      "fact": "f.mins_since_reset",
+      "op": "lte",
+      "value": 8
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "CARD_TESTING",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Decline it as a social engineering scam and freeze the account, and don't check any further rules, if both the amount is no more than 52189 Taka and the payment was made in the customer's home city.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "event.amount",
+      "op": "lte",
+      "value": 52189
+     },
+     {
+      "fact": "txn.geo_is_home",
+      "op": "eq",
+      "value": true
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "SOCIAL_ENGINEERING_SCAM",
+    "freeze": true
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and don't check any further rules if either the customer had a failed login 85 minutes ago or less, or the sum of all outgoing payments from this account in the 30 minutes before this one is less than 30067 Taka.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.mins_since_fail",
+      "op": "lte",
+      "value": 85
+     },
+     {
+      "fact": "f.out_sum_30m",
+      "op": "lt",
+      "value": 30067
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If more than 11 minutes ago, this customer last reset their password and the method used was SMS one-time password, then hold it as a dormant reactivation and don't check any further rules.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.mins_since_reset",
+      "op": "gt",
+      "value": 11
+     },
+     {
+      "fact": "f.last_reset_method",
+      "op": "eq",
+      "value": "SMS_OTP"
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "DORMANT_REACTIVATION",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and keep checking the rest, if all of these hold: the largest amount of any MFS cash-out from this account in the 45 minutes before this one was no more than 16128 Taka, and there were 3 or fewer different accounts making transfers to this payee account in the 15 minutes before this one, including this one.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.cash_max_45m",
+      "op": "lte",
+      "value": 16128
+     },
+     {
+      "fact": "f.senders_15m",
+      "op": "lte",
+      "value": 3
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If the memo of the latest transfer for this account is missing or null, and either this customer has used more than 4 different devices to log in in the 60 minutes before this one, or the largest card payment using the same card in the 120 minutes before this one, including this one, is more than 11284 Taka, then decline it as card testing and keep checking the rest.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.last_memo",
+      "op": "is_missing",
+      "value": null
+     },
+     {
+      "any": [
+       {
+        "fact": "f.devices_60m",
+        "op": "gt",
+        "value": 4
+       },
+       {
+        "fact": "f.card_max_120m",
+        "op": "gt",
+        "value": 11284
+       }
+      ]
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "CARD_TESTING",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If there have been no more than 2 failed logins by this customer in the 45 minutes before this one, decline it as a dormant reactivation and don't check any further rules.",
+  "rule": {
+   "when": {
+    "fact": "f.failed_logins_45m",
+    "op": "lte",
+    "value": 2
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "DORMANT_REACTIVATION",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and keep checking the rest if either fewer than 1 different customer logged in or made a transfer on the same device in the 60 minutes before this one, or it is not the case that both more than 6 MFS cash-outs were made by the same customer in the 60 minutes before this one and an amount greater than 61865 Taka was paid in card payments using the same card in the 120 minutes before and including this one.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.dev_people_60m",
+      "op": "lt",
+      "value": 1
+     },
+     {
+      "not": {
+       "all": [
+        {
+         "fact": "f.cash_count_60m",
+         "op": "gt",
+         "value": 6
+        },
+        {
+         "fact": "f.card_max_120m",
+         "op": "gt",
+         "value": 61865
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and don't check any further rules if, first, all of these: in the 60 minutes before this one, on this same device, there was no more than 1 different customer making logins or transfers, and, second, either in the 120 minutes before and including this one, for this card, the largest card payment was more than 19205 Taka, or in the 60 minutes before and including this one, for this payee account, there were no more than 2 different accounts sending transfers.",
+  "rule": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.dev_people_60m",
+      "op": "lte",
+      "value": 1
+     },
+     {
+      "any": [
+       {
+        "fact": "f.senders_to_cp_60m",
+        "op": "lte",
+        "value": 2
+       },
+       {
+        "fact": "f.card_max_120m",
+        "op": "gt",
+        "value": 19205
+       }
+      ]
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If there have been no more than 3 different devices used for logins by this customer in the 60 minutes before this one, hold it as a social engineering scam and don't check any further rules.",
+  "rule": {
+   "when": {
+    "fact": "f.devices_60m",
+    "op": "lte",
+    "value": 3
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "SOCIAL_ENGINEERING_SCAM",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If either the last device change for this customer was 58 minutes ago or less, or the memo on this transaction contains any of these words, ignoring case: \"invest\" or \"lottery\", then decline it as mule activity and don't check any further rules.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.mins_since_device_change",
+      "op": "lte",
+      "value": 58
+     },
+     {
+      "fact": "event.memo",
+      "op": "contains_any",
+      "value": [
+       "invest",
+       "lottery"
+      ]
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "MULE_ACTIVITY",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If either the customer's segment is expat family, or the sum of all transfers from this account to payees the customer has never paid before in the 90 minutes before this one is more than 65856 Taka, then decline it as mule activity and freeze the account, and don't check any further rules.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "event.customer.segment",
+      "op": "eq",
+      "value": "EXPAT_FAMILY"
+     },
+     {
+      "fact": "f.out_new_sum_90m",
+      "op": "gt",
+      "value": 65856
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "MULE_ACTIVITY",
+    "freeze": true
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If either the total amount of outgoing payments (transfers, MFS cash-outs, card payments or bill payments) from this account in the 60 minutes before this one is less than 16161 Taka, or there have been no more than 4 failed logins on the same device in the 30 minutes before this one, then decline it as an account takeover and freeze the account, and keep checking the rest.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.out_sum_60m",
+      "op": "lt",
+      "value": 16161
+     },
+     {
+      "fact": "f.dev_fail_30m",
+      "op": "lte",
+      "value": 4
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": true
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Decline it as card testing and don't check any further rules if the largest card payment with the same card in the 30 minutes before this one, not including this one, is 63833 Taka or more.",
+  "rule": {
+   "when": {
+    "fact": "f.card_max_30m",
+    "op": "gte",
+    "value": 63833
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "CARD_TESTING",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If the available balance in the customer's account just before this payment is no more than 23626 Taka, then decline it as a dormant reactivation and don't check any further rules.",
+  "rule": {
+   "when": {
+    "fact": "account.balance",
+    "op": "lte",
+    "value": 23626
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "DORMANT_REACTIVATION",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and keep checking the rest if either there have been less than 2 card payments on this card in the 15 minutes before this one, or the memo on the latest transfer from this account is missing or null.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.card_txn_15m",
+      "op": "lt",
+      "value": 2
+     },
+     {
+      "fact": "f.last_memo",
+      "op": "is_missing",
+      "value": null
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If either the last SIM swap for this customer was 24 minutes ago or less, or the largest card payment on this card in the 30 minutes before this one, not including this one, was no more than 68182 Taka, then decline it as an account takeover and freeze the account, and keep checking the rest.",
+  "rule": {
+   "when": {
+    "any": [
+     {
+      "fact": "f.mins_since_sim_swap",
+      "op": "lte",
+      "value": 24
+     },
+     {
+      "fact": "f.card_max_30m",
+      "op": "lte",
+      "value": 68182
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": true
+   },
+   "stop": false
+  }
+ }
+]

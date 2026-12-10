@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .keywords import EVENT_TYPES
-from .util import DATE_RE, is_int, parse_ts
+from .util import is_int, parse_date, parse_ts
 
 
 class Invalid(Exception):
@@ -200,7 +200,7 @@ def validate_body(ev: dict) -> None:
             if "first_seen" not in cp:
                 _missing()
             fs = cp["first_seen"]
-            if fs is not None and (not isinstance(fs, str) or not DATE_RE.match(fs)):
+            if fs is not None and parse_date(fs) is None:  # format AND a real calendar date
                 _invalid()
             _memo(ev)
 

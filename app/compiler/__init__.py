@@ -1,13 +1,14 @@
 """Ruleset compiler.
 
-cache hit (memory, seed file, disk store)          -> 0 ms
-else gpt-4.1 and gpt-4.1-mini start together:
-    gpt-4.1 valid + clean                           -> use it at once (no waiting for mini)
-    gpt-4.1 failed / 429 / not back by HEDGE_S      -> use mini if valid + clean
-    neither clean                                   -> best valid one, one repair retry if time allows
-    OpenAI down / rate limited / nothing valid      -> deterministic parser (parser.py)
-    nothing at all                                  -> CompileFailed (422)
-Outcome words (decision, reason, freeze, stop) are always read deterministically and override.
+cache hit (memory, seed file, disk store)                 -> ~0 ms
+else gpt-4.1 and gpt-4.1-mini start together and we wait for both (up to COMPILE_AGREE_S):
+    both valid + clean and equal                          -> accept (agreement)
+    both clean but different                              -> one tie-break call that sees both -> accept if clean
+    only one clean (other failed / 429 / late / unclean)  -> accept the clean one
+    neither clean                                         -> best valid one after one repair retry
+    OpenAI down / rate limited / nothing valid            -> deterministic parser (parser.py)
+    nothing at all                                        -> CompileFailed (422)
+Every model answer gets the deterministic outcome override and the window/inclusion repair.
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ import time
 from pathlib import Path
 
 from . import llm
-from .check import Bad, normalize_text, repair_rule, sanity_problems, validate_rule
+from .check import Bad, normalize_text, repair_rule, same_rule, sanity_problems, validate_rule
 from .outcome import read_outcome
 
 log = logging.getLogger("nightwatch.compiler")
@@ -28,7 +29,7 @@ log = logging.getLogger("nightwatch.compiler")
 STRONG = os.environ.get("OPENAI_MODEL", "gpt-4.1")
 FAST = os.environ.get("OPENAI_MODEL_FAST", "gpt-4.1-mini")
 BUDGET_S = float(os.environ.get("COMPILE_BUDGET_S", "6.5"))
-HEDGE_S = float(os.environ.get("COMPILE_HEDGE_S", "3.5"))
+AGREE_S = float(os.environ.get("COMPILE_AGREE_S", "4.0"))  # wait this long for both models to answer
 MAX_CONCURRENT = int(os.environ.get("OPENAI_MAX_CONCURRENT", "48"))
 KEEP_WARM_S = float(os.environ.get("OPENAI_KEEP_WARM_S", "240"))
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -108,7 +109,8 @@ def _is_rate_limit(e: BaseException) -> float | None:
         return 2.0
 
 
-async def _call(model: str, text: str, deadline: float, feedback: str | None = None):
+async def _call(model: str, text: str, deadline: float, feedback: str | None = None,
+                candidates: list[dict] | None = None):
     """One model call. Returns a rule dict or the exception (never raises)."""
     global _sem, _last_call
     if _sem is None:
@@ -121,7 +123,8 @@ async def _call(model: str, text: str, deadline: float, feedback: str | None = N
             return asyncio.TimeoutError("no time left")
         try:
             _last_call = time.monotonic()
-            return repair_rule(text, _apply_outcome(text, await llm.compile_with(model, text, left, feedback)))
+            return repair_rule(text, _apply_outcome(
+                text, await llm.compile_with(model, text, left, feedback, candidates)))
         except Exception as e:  # noqa: BLE001
             back = _is_rate_limit(e)
             if back is not None:
@@ -152,26 +155,43 @@ async def _compile_text(text: str) -> tuple[dict | None, dict]:
             best, best_score, best_probs, src = res, s, p, name
         return s
 
-    # 1. gpt-4.1 first, up to the hedge point
-    done, _ = await asyncio.wait({t_strong}, timeout=max(0.0, start + HEDGE_S - time.monotonic()))
-    if t_strong in done and consider(t_strong.result(), "strong") == 2:
-        t_fast.cancel()
-    else:
-        # 2. whichever of the two comes back clean first
-        pending = {t for t in (t_strong, t_fast) if not t.done() or t is t_fast}
-        if t_strong in done:
-            pending.discard(t_strong)
-        while pending and best_score < 2:
-            done2, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED,
-                                                timeout=max(0.0, deadline - time.monotonic()))
-            if not done2:
-                break
-            for t in done2:
-                consider(t.result(), "strong" if t is t_strong else "fast")
-        for t in pending:
-            t.cancel()
+    def left(until):
+        return max(0.0, until - time.monotonic())
 
-    # 3. one repair attempt
+    # 1. Both models, until both answer or the agreement point (whichever first).
+    done, pending = await asyncio.wait({t_strong, t_fast}, timeout=left(start + AGREE_S))
+    res = {t: t.result() for t in done}
+    clean = {t: r for t, r in res.items() if _score(text, r)[0] == 2}
+    # 2. Nothing clean yet: take the first clean answer that arrives before the deadline.
+    while pending and not clean:
+        d2, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED, timeout=left(deadline))
+        if not d2:
+            break
+        for t in d2:
+            res[t] = t.result()
+            if _score(text, res[t])[0] == 2:
+                clean[t] = res[t]
+    for t in pending:
+        t.cancel()
+    for t, r in res.items():
+        consider(r, "strong" if t is t_strong else "fast")
+
+    # 3. Both clean but different: one tie-break call that sees both candidates.
+    if len(clean) == 2:
+        a, b = clean[t_strong], clean[t_fast]
+        info["agree"] = same_rule(a, b)
+        if info["agree"]:
+            best, src = a, "agreed"
+        else:
+            model = STRONG if time.monotonic() >= _blocked_until.get(STRONG, 0) else FAST
+            judged = await _call(model, text, deadline, candidates=[a, b])
+            info["judge"] = judged if isinstance(judged, dict) else repr(judged)
+            if _score(text, judged)[0] == 2:
+                best, src = judged, "judge"
+            else:
+                best, src = a, "strong (judge failed)"
+
+    # 4. one repair attempt
     if 0 < best_score < 2 or best_score == 0:
         model = STRONG if time.monotonic() >= _blocked_until.get(STRONG, 0) else FAST
         retry = await _call(model, text, deadline, "; ".join(best_probs))
