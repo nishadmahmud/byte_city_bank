@@ -246,6 +246,3 @@ them during the evaluation window.
 | `OPENAI_MODEL_FAST` | `gpt-4.1-mini` |
 | `COMPILE_BUDGET_S` | `6.5` (most time spent translating one ruleset) |
 | `COMPILE_AGREE_S` | `4.0` (how long to wait for both models) |
-
-Every deploy or restart clears the nights held in memory, so the service must not be redeployed while nights are
-being graded.
