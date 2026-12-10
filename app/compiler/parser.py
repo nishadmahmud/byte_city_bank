@@ -8,6 +8,7 @@ one keyword it returns None (-> 422), never a guess.
 """
 from __future__ import annotations
 
+import json
 import re
 
 from ..keywords import FEATURES
@@ -264,6 +265,8 @@ def _feature(s: str):
         kind = "sum"
     else:
         kind = "count"
+    if kind == "latest" and not re.search(r"\b(latest|last|previous|earlier|most recent|prior|before)\b", s):
+        return None  # "the transfer memo" with no recency word is this event's memo, not a feature
     key = _key(s, types)
     inc = bool(_INC.search(re.sub(r"\b(not|without|excluding)\s+(counting|including)\b[^,]*", " ", s)))
     cands = []
@@ -476,6 +479,37 @@ def parse_rule(text: str):
             when = p.expr()
             if p.peek() is not None:
                 return None
-        return {"when": when, "then": oc[0], "stop": oc[1]}
+        rule = {"when": when, "then": oc[0], "stop": oc[1]}
+        return rule if _trustworthy(text, rule) else None
     except (ValueError, IndexError, KeyError, AttributeError):
         return None
+
+
+_NEG_TEXT = re.compile(r"\b(not|isn't|wasn't|other than|none of|missing)\b", re.I)
+_NEG_IGNORE = re.compile(r"\b(not counting|not including|no fraud reason|don't check|do not check)\b", re.I)
+
+
+def _trustworthy(text: str, rule: dict) -> bool:
+    """The parser is a fallback: refuse (None) rather than risk a wrong rule."""
+    from .check import normalize_text, sanity_problems, _leaves
+    t = normalize_text(text)
+    if sanity_problems(t, rule):          # a number, window or quoted value was dropped or invented
+        return False
+    blob = json.dumps(rule["when"])
+    neg_rule = len(re.findall(r'"not"|"op": "neq"|"op": "not_in"|"op": "is_missing"|"value": false', blob))
+    neg_text = len(_NEG_TEXT.findall(_NEG_IGNORE.sub(" ", _Q.sub(" ", t))))
+    if neg_text > neg_rule:
+        return False                      # the text negates more things than the rule does
+    leaves = _leaves(rule["when"], [])
+    # every compared number in the text needs its own numeric leaf (windows and filter amounts excluded)
+    plain = _Q.sub(" ", t)
+    nums = len(re.findall(r"(?<![\w-])\d+(?![\w-])", plain))
+    windows = len(re.findall(r"\b\d+ minutes? (?:before|leading|up to)", plain))
+    filters = len(re.findall(r"\b(?:100|10000) taka (?:or less|each)|at least 10000 taka|of 100 taka", plain, re.I))
+    num_leaves = sum(1 for l in leaves if isinstance(l.get("value"), (int, float)) and not isinstance(l.get("value"), bool))
+    if nums - windows - filters > num_leaves:
+        return False
+    if any(l["fact"] == "event.memo" for l in leaves) and re.search(
+            r"\b(latest|last|previous|earlier|prior)\b[^.;]{0,60}\bmemo|\bmemo\b[^.;]{0,40}\b(latest|last|previous|earlier|prior)\b", t, re.I):
+        return False                      # "memo of the latest payment" is a feature, not this event's memo
+    return True

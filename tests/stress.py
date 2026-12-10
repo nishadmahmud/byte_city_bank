@@ -32,8 +32,8 @@ def num_leaf(fact, lo, hi):
     return {"fact": fact, "op": R.choice(["gte", "lte", "gt", "lt"]), "value": R.randint(lo, hi)}
 
 
-def random_leaf():
-    f = R.choice(list(FEATURES) + list(BUILTIN_FACTS) + ["event"] * 6)
+def random_leaf(force=None):
+    f = force or R.choice(list(FEATURES) + list(BUILTIN_FACTS) + ["event"] * 6)
     if f == "event":
         return R.choice([
             num_leaf("event.amount", 100, 90000),
@@ -68,9 +68,11 @@ def random_leaf():
     return num_leaf(f, 1, 6)
 
 
-def random_rule():
+def random_rule(force=None):
     n = R.choice([1, 2, 2, 3])
     leaves = [random_leaf() for _ in range(n)]
+    if force:
+        leaves[0] = random_leaf(force)
     if n == 1:
         when = leaves[0]
     elif n == 2:
@@ -108,14 +110,27 @@ KEYWORD TABLE:
 """ + keyword_table_text()
 
 
-async def say(rule, sem):
+STYLES = [
+    "",
+    "STYLE: as terse as possible, one short sentence, no filler words.",
+    "STYLE: two or three sentences: first the outcome, then each condition in its own sentence (e.g. 'This applies when ...'). Make clear all conditions must hold together.",
+    "STYLE: list the conditions after a colon, separated by semicolons, using 'all of these' or 'any one of these'.",
+    "STYLE: start with the condition that has the largest number, put the outcome in the middle of the sentence.",
+    "STYLE: formal compliance-manual tone, e.g. 'Where ..., the transaction shall be ...'. Keep the outcome words exact.",
+    "STYLE: conversational analyst tone ('Hold anything where ...', 'Let it through with no fraud reason if ...'), but keep every convention.",
+    "STYLE: describe each fact with a different but equivalent phrasing than the obvious one (e.g. 'the account it comes from', 'the person who owns the account', 'the receiving account'), while keeping exactly one keyword fitting.",
+]
+
+
+async def say(rule, sem, style=""):
     from openai import RateLimitError
     async with sem:
         for attempt in range(8):
             try:
                 r = await _get_client().chat.completions.create(
                     model="gpt-4.1", temperature=0.9, response_format={"type": "json_object"},
-                    messages=[{"role": "system", "content": SAY}, {"role": "user", "content": json.dumps(rule)}])
+                    messages=[{"role": "system", "content": SAY + ("\n\n" + style if style else "")},
+                              {"role": "user", "content": json.dumps(rule)}])
                 return json.loads(r.choices[0].message.content)["text"]
             except RateLimitError:
                 await asyncio.sleep(3 + 2 * attempt)
@@ -141,20 +156,22 @@ def same_rule(a, b):
 _BANNED = re.compile(r"\b(within|past|over the|under|above|below|up to|around|about|recent(ly)?)\b|\bno (card|outgoing|transfer|login|failed|mfs|bill)|\d,\d{3}", re.I)
 
 
-async def say_checked(rule, sem):
+async def say_checked(rule, sem, style=""):
     from app.compiler.check import sanity_problems
     for _ in range(3):
-        t = await say(rule, sem)
+        t = await say(rule, sem, style)
         if not _BANNED.search(t) and not sanity_problems(t, rule):
             return t
     return None
 
 
 async def gen(n):
-    rules = [random_rule() for _ in range(n)]
+    every = list(FEATURES) + list(BUILTIN_FACTS)   # every keyword leads at least one rule
+    rules = [random_rule(every[i] if i < len(every) else None) for i in range(n)]
     sem = asyncio.Semaphore(5)
-    texts = await asyncio.gather(*(say_checked(r, sem) for r in rules))
-    cases = [{"text": t, "rule": r} for t, r in zip(texts, rules) if t]
+    styles = [STYLES[i % len(STYLES)] for i in range(n)]
+    texts = await asyncio.gather(*(say_checked(r, sem, st) for r, st in zip(rules, styles)))
+    cases = [{"text": t, "rule": r, "style": st[7:40]} for t, r, st in zip(texts, rules, styles) if t]
     CASES.write_text(json.dumps(cases, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"saved {len(cases)} clean cases (of {n}) to {CASES}")
 

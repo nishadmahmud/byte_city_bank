@@ -24,7 +24,7 @@ def pct(xs, p):
 
 
 def row(name, xs):
-    return (f"{name:<34} n={len(xs):>4}  p50={statistics.median(xs):7.1f}  p95={pct(xs, 95):7.1f}  "
+    return (f"{name:<34} n={len(xs):>4}  p50={statistics.median(xs):7.1f}  p90={pct(xs, 90):7.1f}  p95={pct(xs, 95):7.1f}  "
             f"max={max(xs):7.1f} ms")
 
 
