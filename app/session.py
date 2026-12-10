@@ -142,7 +142,7 @@ class Session:
             self.available[acct] += ev["amount"]
             self._record(seq, ts, ev)
             return 200, {"decision": "APPROVE", "reason_codes": ["NONE"], "matched_rules": [], "actions": [],
-                         "balance_after": self.available[acct],
+                         "balance_after": self.available[acct], "facts": {},
                          "explanation": f"APPROVE: {ev['amount']} Taka credited to {acct}."}
 
         if t in MONEY_OUT:
@@ -166,7 +166,7 @@ class Session:
 
         def simple(reason, why):
             return {"decision": "DECLINE", "reason_codes": [reason], "matched_rules": [], "actions": [],
-                    "balance_after": avail, "explanation": why}
+                    "balance_after": avail, "facts": {}, "explanation": why}  # rules not reached: no facts
 
         if acct in self.frozen:
             return simple("ACCOUNT_FROZEN", f"DECLINE: account {acct} is frozen.")

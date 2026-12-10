@@ -148,11 +148,11 @@ async def main():
     r = await post(ev("S", 11, "SALARY_CREDIT", 11, customer=CUST2, account_id="A-2", amount=500, source="ACME"))
     check("credit", r.json()["decision"] == "APPROVE" and r.json()["balance_after"] == 1500, r.text)
     r = await post(transfer("S", 12, 12, 2000, acct="A-2", cust=CUST2))
-    check("insufficient", r.json()["reason_codes"] == ["INSUFFICIENT_FUNDS"] and r.json()["matched_rules"] == [], r.text)
+    check("insufficient", r.json()["reason_codes"] == ["INSUFFICIENT_FUNDS"] and r.json()["matched_rules"] == [] and r.json().get("facts") == {}, r.text)
     r = await post(transfer("S", 13, 13, 60000, to="X-2"))
     check("freeze", r.json()["actions"] == [{"type": "FREEZE", "account_id": "A-1"}] and r.json()["matched_rules"] == ["R-1"], r.text)
     r = await post(transfer("S", 14, 14, 10, to="X-2"))
-    check("frozen", r.json()["reason_codes"] == ["ACCOUNT_FROZEN"], r.text)
+    check("frozen", r.json()["reason_codes"] == ["ACCOUNT_FROZEN"] and r.json().get("facts") == {}, r.text)
     r = await post(ev("S", 15, "REMITTANCE_IN", 15, customer=CUST, account_id="A-1", amount=5, source_country="AE"))
     check("credit into frozen", r.json()["balance_after"] == 77000 - 10 + 5, r.text)
 

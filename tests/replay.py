@@ -29,6 +29,8 @@ def diff(expected_status, expected, status, got) -> list[str]:
     for k in GRADED:
         if expected.get(k) != got.get(k):
             out.append(f"{k}: got {got.get(k)!r} expected {expected.get(k)!r}")
+    if "facts" in expected and not isinstance(got.get("facts"), dict):
+        out.append(f"facts: got {got.get('facts')!r} expected an object")
     for k, v in (expected.get("facts") or {}).items():
         if (got.get("facts") or {}).get(k, None) != v:
             out.append(f"facts[{k}]: got {(got.get('facts') or {}).get(k)!r} expected {v!r}")
